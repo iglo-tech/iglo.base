@@ -16,6 +16,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -103,8 +104,12 @@ export async function buildUi(): Promise<void> {
     }
 
     const partial = `${uiPackPath}.${process.pid}.tmp`;
-    writeFileSync(partial, writeUiPack(source, files));
-    renameSync(partial, uiPackPath);
+    try {
+      writeFileSync(partial, writeUiPack(source, files));
+      renameSync(partial, uiPackPath);
+    } finally {
+      rmSync(partial, { force: true });
+    }
   });
 }
 

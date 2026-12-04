@@ -1,7 +1,10 @@
 // The scenario shards (test/scenarios/suites.ts) together hold every
-// scenario of every suite exactly once, in suite order.
+// scenario of every suite exactly once, in suite order, and each shard has
+// its test file in both modes.
 
 import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import { scenarioShards, suites, suitesOfShard } from "@test/scenarios/suites";
 
@@ -28,4 +31,14 @@ test("a shard keeps its suites' order and names", () => {
 test("there is no shard 0 or past the last", () => {
   expect(() => suitesOfShard(0)).toThrow();
   expect(() => suitesOfShard(scenarioShards + 1)).toThrow();
+});
+
+test("each shard has its test file in both modes, and there are no others", () => {
+  const repoRoot = resolve(import.meta.dir, "../..");
+  for (const dir of ["test/scenarios", "test/differential"]) {
+    for (let shard = 1; shard <= scenarioShards + 1; shard++) {
+      const file = join(repoRoot, dir, `scenarios-${shard}.test.ts`);
+      expect([file, existsSync(file)]).toEqual([file, shard <= scenarioShards]);
+    }
+  }
 });

@@ -47,12 +47,34 @@ cd "$(dirname "$0")/.." || exit 2
 unset DISPLAY
 export BROWSER=true
 
-# at least this much free RAM disk (KiB) for /dev/shm to be used: the shared
-# executable, the per-file data directories and the reference servers'
-# files peaked at about 0.6 GB
+# /dev/shm is used when it has room for the run's files (the shared
+# executable, the per-file data directories and the reference servers' files
+# peaked at about 1.1 GB) and the host has the memory to back them: a tmpfs
+# reports its size limit as free space, not the memory that is left. It must
+# also allow running programs (the tests run executables from TMPDIR).
 shm_min_free_kib=$((2 * 1024 * 1024))
-if [[ "$(uname -s)" == Linux && -d /dev/shm && -w /dev/shm ]] &&
-  (($(df -Pk /dev/shm | awk 'NR == 2 { print $4 }') >= shm_min_free_kib)); then
+mem_min_available_kib=$((4 * 1024 * 1024))
+shm_usable() {
+  [[ "$(uname -s)" == Linux && -d /dev/shm && -w /dev/shm ]] || return 1
+  (($(df -Pk /dev/shm | awk 'NR == 2 { print $4 }') >= shm_min_free_kib)) || return 1
+  (($(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo) >= mem_min_available_kib)) || return 1
+  local probe
+  probe="$(mktemp /dev/shm/iglo-base-verify-probe-XXXXXX)" || return 1
+  printf '#!/bin/sh\nexit 0\n' >"$probe" && chmod +x "$probe" && "$probe"
+  local code=$?
+  rm -f "$probe"
+  return "$code"
+}
+
+# a verify killed with SIGKILL (or by the OOM killer) cannot delete its
+# directory; a later run deletes those whose process is gone
+for dir in /dev/shm/iglo-base-verify-[0-9]*; do
+  [[ -d "$dir" ]] || continue
+  pid="${dir##*-}"
+  kill -0 "$pid" 2>/dev/null || rm -rf "$dir"
+done
+
+if shm_usable; then
   verify_tmp="/dev/shm/iglo-base-verify-$$"
   mkdir -p "$verify_tmp"
   # after an interrupt, processes the tests started may still be writing
@@ -71,10 +93,26 @@ if [[ "$(uname -s)" == Linux && -d /dev/shm && -w /dev/shm ]] &&
     echo "verify: could not delete $verify_tmp" >&2
   }
   trap cleanup EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
   export TMPDIR="$verify_tmp"
 fi
+
+# Each step runs as a background job in its own process group (job control),
+# and the script waits for it: a signal to the script is handled at once, and
+# goes to the whole step (bun, its test workers and the servers they started).
+set -m
+child=0
+stop() {
+  local code="$1"
+  if ((child != 0)); then
+    kill -TERM -- "-$child" 2>/dev/null
+    wait "$child" 2>/dev/null
+  fi
+  exit "$code"
+}
+trap 'stop 130' INT
+trap 'stop 143' TERM
+trap 'stop 129' HUP
+
 echo "verify: mode $mode$([[ $mode == changed ]] && echo " against $changed_ref"), reference $((with_reference)), TMPDIR ${TMPDIR:-default}"
 
 failed=()
@@ -84,8 +122,11 @@ step() {
   echo
   echo "=== $name: $*"
   local start=$SECONDS
-  "$@"
+  "$@" &
+  child=$!
+  wait "$child"
   local code=$?
+  child=0
   echo "=== $name: exit $code after $((SECONDS - start)) s"
   if ((code != 0)); then
     failed+=("$name")
