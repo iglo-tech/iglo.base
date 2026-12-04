@@ -355,7 +355,11 @@ test("a synchronous read that ends past the deadline fails as upstream's", () =>
 
 test("timed-out statements never leave the pool without a live worker", async () => {
   const app = open({ readWorkers: 1, queryTimeout: 80 });
-  fill(app, 3000);
+  // 5,000 rows (about 3.5 s per slow statement, not 1 s): the first two
+  // abandoned statements must still run when the third times out, also on a
+  // busy host (parallel test files), where starting the replacement worker
+  // threads takes long
+  fill(app, 5000);
   const pool = app.readPool()!;
   expect(maxAbandonedPerWorker).toBe(2);
   expect(pool.maxAbandoned).toBe(2);
