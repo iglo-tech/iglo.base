@@ -18,6 +18,10 @@
 //     markers there, which match [a-z0-9]{10});
 //   - stored data: with upstream stopped, the record columns (typeof and
 //     value) and `_collections.fields` are compared with the model's.
+// @/fields/file and the field registry import each other; loading the
+// registry first is the order the app has (alone, this file hit the cycle
+// the other way round)
+import "@/fields/fields";
 import { isInstance } from "@/tools/types/is-instance";
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

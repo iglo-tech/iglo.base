@@ -65,7 +65,7 @@ These are created in M0 and change only through a small task of their own, becau
 
 ### Review and merge
 
-1. The worker finishes when its PR is open and its acceptance check and the full local check (`bun run check`, `bun run test:reference`) pass on this host. CI is not a gate (D25).
+1. The worker finishes when its PR is open and its acceptance check and the full local check (`scripts/verify --with-reference`) passes on this host. CI is not a gate (D25).
 2. **Review:** one reviewer (Claude Opus 5.5, D29) reviews the PR deeply: the diff next to the upstream files it ports, these docs and `AGENTS.md`, behavior against upstream, no hook remnants or extension surface, tests through public boundaries only, the task's scope. It posts one PR comment with a verdict, `APPROVE` or `CHANGES`, for the exact head commit. A blocking finding names the realistic client and request behind it; malformed or exotic input that is handled safely is a backlog item, not a blocker (D26).
 3. **Council:** the lead and the reviewer must agree. The lead reads every finding: it fixes or delegates the ones it agrees with, and answers the ones it disagrees with in the PR, with upstream's behavior as the reference. Later rounds verify the fixes and the code they touch, not the whole PR again.
 4. **Deadlock:** after three rounds without agreement, the lead decides. Upstream's binary (the scenarios and the differential suite) is the tiebreaker, D26 decides what counts as a blocker, and the reasoning goes in the PR.

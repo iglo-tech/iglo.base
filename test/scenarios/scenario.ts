@@ -2,9 +2,9 @@
 //
 // The scenario format for upstream's API table tests. Each scenario runs
 // against iglo.base alone with upstream's expectations (plain `bun test`,
-// test/scenarios/scenarios.test.ts) and against upstream v0.42.3 and
+// test/scenarios/scenario-tests.ts) and against upstream v0.42.3 and
 // iglo.base side by side (`bun run test:reference`,
-// test/differential/scenarios.test.ts). Both modes give every server its own
+// test/differential/scenario-tests.ts). Both modes give every server its own
 // fresh copy of the fixture, as upstream's NewTestApp does.
 //
 // ApiScenario's ExpectedEvents (hook counts) are dropped: iglo.base has no

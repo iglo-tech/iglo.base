@@ -13,10 +13,12 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { StoreKeyActiveBackup } from "@/apis/health";
@@ -34,6 +36,18 @@ import { tempDir } from "@test/support/executable";
 import { serveTest } from "@test/support/router";
 import { sharedSmtpSink } from "@test/support/smtp-sink";
 import { centralEntries } from "@test/tools/archive/central-directory";
+
+// A writable directory on another filesystem than the temp dir (where the
+// test apps' data is): /dev/shm, or another one when the temp dir is in
+// /dev/shm itself (scripts/verify puts TMPDIR there); none: the test that
+// needs it is skipped.
+const otherFilesystem = ["/dev/shm", "/var/tmp", "/tmp"].find((dir) => {
+  try {
+    return statSync(dir).dev !== statSync(tmpdir()).dev;
+  } catch {
+    return false;
+  }
+});
 
 let opened: Array<TestApp> = [];
 let dirs: Array<string> = [];
@@ -245,15 +259,17 @@ describe("concurrency semantics", () => {
     expect(readFileSync(join(dir, "storage/col/rec/deleted.txt"), "utf8")).toBe("deleted");
   });
 
-  // /dev/shm and the test temp dir are separate mounts, so no hard link works
-  test.skipIf(!existsSync("/dev/shm"))(
+  // the temp dir and otherFilesystem are separate mounts, so no hard link works
+  test.skipIf(otherFilesystem === undefined)(
     "deleted files on another filesystem than the temp dir stay in the zip",
     async () => {
       const app = await open();
       growDatabases(app);
 
-      const shm = mkdtempSync("/dev/shm/iglo-base-test-");
+      const shm = mkdtempSync(join(otherFilesystem ?? "", "iglo-base-test-"));
       dirs.push(shm);
+      // the premise of the test
+      expect(statSync(shm).dev).not.toBe(statSync(app.dataDir).dev);
       const temp = join(app.dataDir, ".pb_temp_to_delete");
       rmSync(temp, { recursive: true, force: true });
       symlinkSync(shm, temp);

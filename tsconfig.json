@@ -21,7 +21,8 @@
       "@test/*": ["./test/*"],
       "@dist/*": ["./dist/*"],
       "@sdk/*": ["./sdk/src/*"],
-      "@sdk-test/*": ["./sdk/test/*"]
+      "@sdk-test/*": ["./sdk/test/*"],
+      "@scripts/*": ["./scripts/*"]
     }
   },
   "include": ["src", "test", "scripts"]

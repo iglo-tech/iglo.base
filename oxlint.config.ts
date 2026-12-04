@@ -75,8 +75,8 @@ export default defineConfig({
         "test/differential/fuzz/**",
         "test/differential/roundtrip/large.ts",
         "test/differential/crash/**",
-        "test/differential/scenarios.test.ts",
-        "test/scenarios/scenarios.test.ts",
+        "test/differential/scenario-tests.ts",
+        "test/scenarios/scenario-tests.ts",
         "test/differential/sdk-ssr/counting-proxy.ts",
       ],
       rules: {

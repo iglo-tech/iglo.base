@@ -3,6 +3,7 @@
 // streams and HTTP.
 
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,49 +13,87 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+
+import { withFileLock } from "@scripts/file-lock";
 
 const repoRoot = resolve(import.meta.dir, "../..");
 
 let built: Promise<string> | undefined;
 
+async function compile(outfile: string): Promise<void> {
+  // the dashboard pack src/main.ts embeds
+  const ui = Bun.spawn([process.execPath, "scripts/ui/build.ts"], {
+    cwd: repoRoot,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if ((await ui.exited) !== 0) {
+    throw new Error(`dashboard build failed:\n${await new Response(ui.stderr).text()}`);
+  }
+  const proc = Bun.spawn(
+    [
+      process.execPath,
+      "build",
+      "--compile",
+      // the same flags as scripts/build.ts
+      "--bytecode",
+      "--format=esm",
+      "src/main.ts",
+      "src/db/read-worker.ts",
+      "src/files/thumb-worker.ts",
+      "src/backups/backup-worker.ts",
+      "src/logs/log-worker.ts",
+      "--outfile",
+      outfile,
+    ],
+    { cwd: repoRoot, stdout: "pipe", stderr: "pipe" },
+  );
+  if ((await proc.exited) !== 0) {
+    throw new Error(
+      `build failed:\n${await new Response(proc.stderr).text()}${await new Response(proc.stdout).text()}`,
+    );
+  }
+}
+
+// Under scripts/test.ts every test process of the run shares one build in
+// IGLO_TEST_SHARED_DIR (`bun test --parallel` runs each file in a fresh
+// module registry, so a per-process cache would compile once per file). The
+// first process to need it compiles it under a lock; a failed build is
+// recorded, so the other files report it instead of compiling again.
+async function sharedBuild(sharedDir: string): Promise<string> {
+  const outfile = join(sharedDir, "build", "iglo-base");
+  const failure = join(sharedDir, "build", "error.txt");
+  await withFileLock(join(sharedDir, "build.lock"), async () => {
+    if (existsSync(outfile)) {
+      return;
+    }
+    if (existsSync(failure)) {
+      throw new Error(readFileSync(failure, "utf8"));
+    }
+    mkdirSync(dirname(outfile), { recursive: true });
+    try {
+      // renamed into place only when complete
+      await compile(`${outfile}.partial`);
+      renameSync(`${outfile}.partial`, outfile);
+    } catch (error) {
+      writeFileSync(failure, (error as Error).message);
+      throw error;
+    }
+  });
+  return outfile;
+}
+
 // Path to a freshly compiled executable (`bun build --compile`), built from
 // the current source on first use.
 export function executable(): Promise<string> {
   built ??= (async () => {
-    // the dashboard pack src/main.ts embeds
-    const ui = Bun.spawn([process.execPath, "scripts/ui/build.ts"], {
-      cwd: repoRoot,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if ((await ui.exited) !== 0) {
-      throw new Error(`dashboard build failed:\n${await new Response(ui.stderr).text()}`);
+    const sharedDir = process.env["IGLO_TEST_SHARED_DIR"];
+    if (sharedDir) {
+      return sharedBuild(sharedDir);
     }
     const outfile = join(mkdtempSync(join(tmpdir(), "iglo-base-build-")), "iglo-base");
-    const proc = Bun.spawn(
-      [
-        process.execPath,
-        "build",
-        "--compile",
-        // the same flags as scripts/build.ts
-        "--bytecode",
-        "--format=esm",
-        "src/main.ts",
-        "src/db/read-worker.ts",
-        "src/files/thumb-worker.ts",
-        "src/backups/backup-worker.ts",
-        "src/logs/log-worker.ts",
-        "--outfile",
-        outfile,
-      ],
-      { cwd: repoRoot, stdout: "pipe", stderr: "pipe" },
-    );
-    if ((await proc.exited) !== 0) {
-      throw new Error(
-        `build failed:\n${await new Response(proc.stderr).text()}${await new Response(proc.stdout).text()}`,
-      );
-    }
+    await compile(outfile);
     return outfile;
   })();
   return built;
