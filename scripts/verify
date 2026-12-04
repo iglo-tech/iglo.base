@@ -122,7 +122,8 @@ step() {
   echo
   echo "=== $name: $*"
   local start=$SECONDS
-  "$@" &
+  # (a background job that read the terminal would be stopped)
+  "$@" </dev/null &
   child=$!
   wait "$child"
   local code=$?

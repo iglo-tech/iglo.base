@@ -33,7 +33,7 @@ async function sharedBuild(sharedDir: string): Promise<string> {
   );
   const [stderr, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) {
-    throw new Error(stderr);
+    throw new Error(`test executable build failed (exit ${code}):\n${stderr}`);
   }
   return sharedBuildPaths(sharedDir).outfile;
 }
