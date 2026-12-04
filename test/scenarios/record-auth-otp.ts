@@ -170,8 +170,8 @@ export const recordRequestOTP: Suite = {
       expectedStatus: 200,
       expectedContent: [`"otpId":"`],
       notExpectedContent: [`"otpId":"otp_`],
-      after: (ctx) => {
-        mailSent(email, "")(ctx);
+      after: async (ctx) => {
+        await mailSent(email, "")(ctx);
 
         // ensure that sentTo is set
         const sent = otpRows(ctx.dataDir, userId).filter((otp) => otp.sentTo === email);

@@ -1,5 +1,5 @@
 // Every ported scenario suite, in upstream file order. Both runners
-// (test/scenarios/scenarios.test.ts and test/differential/scenarios.test.ts)
+// (test/scenarios/scenario-tests.ts and test/differential/scenario-tests.ts)
 // read this list, so a suite added here runs in both modes.
 
 import {
@@ -179,3 +179,28 @@ export const suites: Array<Suite> = [
   generateAppleClientSecret,
   sqlRun,
 ];
+
+// The scenarios are split over this many test files
+// (test/scenarios/scenarios-<n>.test.ts, test/differential/scenarios-<n>.test.ts)
+// so that `bun test --parallel` runs them in several processes: each scenario
+// starts its own server, and as one file they were the longest file of a run.
+export const scenarioShards = 4;
+
+// The suites with the scenarios of one shard (1-based): every shard-th
+// scenario in list order, so every scenario is in exactly one shard and the
+// shards are about the same size. Suites without scenarios in the shard are
+// left out.
+export function suitesOfShard(shard: number): Array<Suite> {
+  if (!Number.isInteger(shard) || shard < 1 || shard > scenarioShards) {
+    throw new Error(`no scenario shard ${shard} of ${scenarioShards}`);
+  }
+  let index = 0;
+  const out: Array<Suite> = [];
+  for (const suite of suites) {
+    const scenarios = suite.scenarios.filter(() => index++ % scenarioShards === shard - 1);
+    if (scenarios.length > 0) {
+      out.push({ ...suite, scenarios });
+    }
+  }
+  return out;
+}

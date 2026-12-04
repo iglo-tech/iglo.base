@@ -62,7 +62,9 @@ test("serve ticks, and stops on shutdown", async () => {
   const finished = runCli(
     context(
       ["serve", "--http", `127.0.0.1:${port}`, "--dir", dataDir, "--automigrate=false"],
-      100,
+      // enough for serve to start and schedule the jobs before midnight when
+      // the host is busy (parallel test files); the check waits up to 5 s
+      2000,
       shutdown.signal,
     ),
   );

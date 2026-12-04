@@ -22,16 +22,15 @@ jobs:
           # the "packageManager" field pins the Bun version
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - run: bun run lint
-      - run: bun run format:check
-      - run: bun run typecheck
-      - run: bun run test
-      - run: bun run build
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .upstream
           key: upstream-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('test/differential/upstream.lock') }}
-      - run: bun run test:reference
+      # the same entrypoint as on the host (AGENTS.md): lint, format:check,
+      # typecheck, test, build, sdk:check-package, then test:reference, with
+      # parallel test files and TMPDIR in /dev/shm; every step runs, so one
+      # run reports all failures
+      - run: scripts/verify --with-reference --keep-going
 
   # linux-arm64 exists only as a GitHub runner, so this job is where that
   # platform is tested (D24, D35). Same commands as `check`; on demand only.
@@ -44,12 +43,8 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - run: bun run check
-      # the reference run goes on when `check` failed, so one run reports both
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ !cancelled() }}
         with:
           path: .upstream
           key: upstream-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('test/differential/upstream.lock') }}
-      - run: bun run test:reference
-        if: ${{ !cancelled() }}
+      - run: scripts/verify --with-reference --keep-going

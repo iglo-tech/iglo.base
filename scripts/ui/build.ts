@@ -6,13 +6,24 @@
 // The dashboard is built with Vite under Bun (`bun install --frozen-lockfile`
 // and `bun --bun run build` in ui/), with PB_VERSION set to the executable's
 // version for the footer. A pack whose inputs (the ui/ sources, the lockfile
-// and the version) are unchanged is not rebuilt.
+// and the version) are unchanged is not rebuilt. Test files running in
+// parallel may build at the same time: a lock lets one build while the others
+// wait, and the pack is replaced by a rename, so a reader never sees half of it.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 import { uiPackSource, writeUiPack } from "@/apis/ui-pack";
 import { version as untrackedVersion } from "@/cli/root";
+import { withFileLock } from "@scripts/file-lock";
 
 // the release build passes the tag's version (scripts/build.ts)
 const version = process.env.IGLO_VERSION || untrackedVersion;
@@ -66,25 +77,40 @@ async function exec(cmd: Array<string>, env: Record<string, string> = {}): Promi
   }
 }
 
+function packIsCurrent(source: string): boolean {
+  return existsSync(uiPackPath) && uiPackSource(readFileSync(uiPackPath)) === source;
+}
+
 export async function buildUi(): Promise<void> {
   const source = sourceHash();
-  if (existsSync(uiPackPath) && uiPackSource(readFileSync(uiPackPath)) === source) {
+  if (packIsCurrent(source)) {
     return;
   }
-
-  await exec([process.execPath, "install", "--frozen-lockfile"]);
-  await exec([process.execPath, "--bun", "run", "build"], { PB_VERSION: version });
-
-  const files = new Map<string, Uint8Array>();
-  for (const path of listFiles(distDir, () => false)) {
-    files.set(relative(distDir, path).replaceAll("\\", "/"), readFileSync(path));
-  }
-  if (!files.has("index.html")) {
-    throw new Error("the dashboard build has no index.html");
-  }
-
   mkdirSync(join(repoRoot, "dist"), { recursive: true });
-  writeFileSync(uiPackPath, writeUiPack(source, files));
+  await withFileLock(`${uiPackPath}.lock`, async () => {
+    // another process may have built it while this one waited
+    if (packIsCurrent(source)) {
+      return;
+    }
+    await exec([process.execPath, "install", "--frozen-lockfile"]);
+    await exec([process.execPath, "--bun", "run", "build"], { PB_VERSION: version });
+
+    const files = new Map<string, Uint8Array>();
+    for (const path of listFiles(distDir, () => false)) {
+      files.set(relative(distDir, path).replaceAll("\\", "/"), readFileSync(path));
+    }
+    if (!files.has("index.html")) {
+      throw new Error("the dashboard build has no index.html");
+    }
+
+    const partial = `${uiPackPath}.${process.pid}.tmp`;
+    try {
+      writeFileSync(partial, writeUiPack(source, files));
+      renameSync(partial, uiPackPath);
+    } finally {
+      rmSync(partial, { force: true });
+    }
+  });
 }
 
 if (import.meta.main) {

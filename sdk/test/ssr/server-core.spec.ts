@@ -111,7 +111,10 @@ describe("SSR server core: round-1 regressions", () => {
       fetchMock.on({
         method: "POST",
         url: `${API}/api/collections/users/auth-refresh`,
-        delay: 50,
+        // the flight must still be open when the last of the 100 loads has
+        // hashed its token (a load that comes after it ends refreshes again,
+        // by design); 50 ms was too short on a busy host (parallel test files)
+        delay: 500,
         replyCode: 200,
         replyHeaders: { Date: new Date(base * 1000).toUTCString() },
         replyBody: () => {

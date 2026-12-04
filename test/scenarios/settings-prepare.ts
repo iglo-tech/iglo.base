@@ -101,15 +101,27 @@ export function noMailSent(): void {
 // AfterTestFunc of the test email scenarios: the sink received a message
 // for the address, recently, whose HTML has the template's text. Both
 // servers of a differential run share the sink, so this cannot tell their
-// messages apart; the response status does.
-export function mailSent(to: string, htmlContains: string): (ctx: AfterContext) => void {
-  return () => {
+// messages apart; the response status does. The mail is sent after the
+// response: upstream's scenario Delay (100 ms) is the wait on an idle host,
+// and on a busy one (parallel test files) the message may come later, so
+// this waits for it up to mailWaitMs.
+const mailWaitMs = 10_000;
+
+export function mailSent(to: string, htmlContains: string): (ctx: AfterContext) => Promise<void> {
+  return async () => {
     const since = Date.now() - 30_000;
-    const found = sharedSmtpSink().messages.some(
-      (m) => m.received >= since && m.to.includes(to) && m.data.includes(htmlContains),
-    );
-    if (!found) {
-      throw new Error(`expected a sent email to ${to} containing ${JSON.stringify(htmlContains)}`);
+    const deadline = Date.now() + mailWaitMs;
+    const found = () =>
+      sharedSmtpSink().messages.some(
+        (m) => m.received >= since && m.to.includes(to) && m.data.includes(htmlContains),
+      );
+    while (!found()) {
+      if (Date.now() > deadline) {
+        throw new Error(
+          `expected a sent email to ${to} containing ${JSON.stringify(htmlContains)}`,
+        );
+      }
+      await Bun.sleep(20);
     }
   };
 }

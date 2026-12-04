@@ -62,14 +62,24 @@ The port is split into tasks in `docs/design/12-work-plan.md`. A task's worker f
 
 ## Verification
 
-Run from the repository root. Verification is local (D25): run `bun run check` and `bun run test:reference` on this host before a PR is ready. CI (`.github/workflows/ci.yml`) runs the same commands only on demand and is not a merge gate. Releases ship linux-x64 and linux-arm64 executables (D35); this host runs linux-x64 only, and linux-arm64 is tested natively by the on-demand `ci.yml` job `check-linux-arm64`. Other systems run from source with Bun (not tested or supported).
+Run from the repository root. Verification is local (D25): run `scripts/verify --with-reference` on this host before a PR is ready. CI (`.github/workflows/ci.yml`) runs the same entrypoint only on demand and is not a merge gate.
+
+`scripts/verify` is the canonical entrypoint:
+
+- `scripts/verify` (or `--full`): lint, format:check, typecheck, test, build, sdk:check-package (the steps of `bun run check`).
+- `scripts/verify --with-reference`: the same, then `test:reference`. This is what a PR needs.
+- `scripts/verify --changed[=REF]`: fast gate while iterating: lint, format:check, typecheck and only the test files affected by changes against REF (default `origin/main`, `bun test --changed`); with `--with-reference`, the affected differential files too. Not enough for a PR: `--changed` follows imports, and the many tests that reach `src/` only through the compiled executable or the reference servers import none of it.
+- `--keep-going` runs every step after a failure (CI uses it). Each step prints its time.
+
+It sets `TMPDIR` to a fresh `/dev/shm/iglo-base-verify-<pid>` on Linux when `/dev/shm` is writable, allows running programs and has 2 GiB free, and the host has 4 GiB `MemAvailable` (deleted on exit and on INT/TERM/HUP, which go to the running step's process group; a later run deletes the directories of killed runs; SQLite's fsyncs cost nothing there). Stop it with INT or TERM, not a SIGKILL of its process group, which would leave the running step behind. It runs headless (`DISPLAY` unset, `BROWSER=true`). `bun run test` and `bun run test:reference` go through `scripts/test.ts`, which runs `bun test --parallel` (one isolated worker process per CPU core, each test file in a fresh module registry and its own temp root) and builds the test executable once per run in a directory shared by the workers (`IGLO_TEST_SHARED_DIR`). `test/timings.json` holds per-file durations so the slowest files start first; refresh it with `bun run test --update-timings` and `bun run test:reference --update-timings` after adding or splitting slow files. Under `--parallel` a test file must pass alone and on a busy host: no state shared with other files, no reliance on modules another file loaded first, and no timing margins of a few tens of milliseconds. Long data-driven files are split into shards (the API scenarios: `test/scenarios/scenarios-<n>.test.ts`, `test/differential/scenarios-<n>.test.ts`). Releases ship linux-x64 and linux-arm64 executables (D35); this host runs linux-x64 only, and linux-arm64 is tested natively by the on-demand `ci.yml` job `check-linux-arm64`. Other systems run from source with Bun (not tested or supported).
 
 ```sh
 bun install --frozen-lockfile   # install
 bun run lint                    # builds sdk/dist types, then oxlint --deny-warnings (config: oxlint.config.ts, @cloudflare/oxlint-config, D44)
 bun run format:check            # oxfmt --check (bun run format writes)
 bun run typecheck               # tsc --noEmit
-bun run test                    # bun test; builds the executable and tests it
+scripts/verify --with-reference # everything below that a PR needs, fast (see above)
+bun run test                    # bun test --parallel (scripts/test.ts); builds the executable and tests it
 bun run build                   # scripts/build.ts: dashboard pack, then bun build --compile of src/main.ts and the workers into dist/iglo-base (IGLO_VERSION sets the version)
 bun run upstream:prepare        # pinned reference tools into .upstream/ (network; verified by SHA-256)
 bun run sdk:build               # sdk/scripts/build.ts: tsc + Bun.build of sdk/ into sdk/dist/ (ESM bundle and declarations)

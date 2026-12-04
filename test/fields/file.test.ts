@@ -1,4 +1,8 @@
 // Upstream: core/field_file_test.go
+// @/fields/file and the field registry import each other; loading the
+// registry first is the order the app has (alone, this file hit the cycle
+// the other way round)
+import "@/fields/fields";
 import { isInstance } from "@/tools/types/is-instance";
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

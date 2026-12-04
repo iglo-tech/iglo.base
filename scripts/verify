@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# The one verification entrypoint, used the same way on this host and in CI
+# (.github/workflows/ci.yml). Run from anywhere inside the repository.
+#
+#   scripts/verify                   full: lint, format:check, typecheck, test,
+#   scripts/verify --full            build, sdk:check-package (= bun run check)
+#   scripts/verify --with-reference  full, then test:reference (what a PR needs, D25)
+#   scripts/verify --changed[=REF]   fast gate while iterating: lint, format:check,
+#                                    typecheck, and only the test files affected
+#                                    by changes against REF (default origin/main)
+#                                    (`bun test --changed`); with --with-reference
+#                                    the affected differential files run too
+#   scripts/verify --keep-going      run every step even after one fails (CI)
+#
+# Test files run in parallel worker processes (scripts/test.ts). On Linux the
+# temporary files go to a fresh directory in /dev/shm (RAM; SQLite's fsyncs
+# cost nothing there) when it is writable and has room, and are deleted on
+# exit; elsewhere TMPDIR stays as it is. The run is headless: DISPLAY is
+# unset and BROWSER=true.
+
+set -uo pipefail
+
+mode=full
+changed_ref=origin/main
+with_reference=0
+keep_going=0
+for arg in "$@"; do
+  case "$arg" in
+    --full) mode=full ;;
+    --changed) mode=changed ;;
+    --changed=*) mode=changed changed_ref="${arg#--changed=}" ;;
+    --with-reference) with_reference=1 ;;
+    --keep-going) keep_going=1 ;;
+    -h | --help)
+      sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *)
+      echo "verify: unknown argument $arg (see scripts/verify --help)" >&2
+      exit 2
+      ;;
+  esac
+done
+
+cd "$(dirname "$0")/.." || exit 2
+
+unset DISPLAY
+export BROWSER=true
+
+# /dev/shm is used when it has room for the run's files (the shared
+# executable, the per-file data directories and the reference servers' files
+# peaked at about 1.1 GB) and the host has the memory to back them: a tmpfs
+# reports its size limit as free space, not the memory that is left. It must
+# also allow running programs (the tests run executables from TMPDIR).
+shm_min_free_kib=$((2 * 1024 * 1024))
+mem_min_available_kib=$((4 * 1024 * 1024))
+shm_usable() {
+  [[ "$(uname -s)" == Linux && -d /dev/shm && -w /dev/shm ]] || return 1
+  (($(df -Pk /dev/shm | awk 'NR == 2 { print $4 }') >= shm_min_free_kib)) || return 1
+  (($(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo) >= mem_min_available_kib)) || return 1
+  local probe
+  probe="$(mktemp /dev/shm/iglo-base-verify-probe-XXXXXX)" || return 1
+  printf '#!/bin/sh\nexit 0\n' >"$probe" && chmod +x "$probe" && "$probe"
+  local code=$?
+  rm -f "$probe"
+  return "$code"
+}
+
+# a verify killed with SIGKILL (or by the OOM killer) cannot delete its
+# directory; a later run deletes those whose process is gone
+for dir in /dev/shm/iglo-base-verify-[0-9]*; do
+  [[ -d "$dir" ]] || continue
+  pid="${dir##*-}"
+  kill -0 "$pid" 2>/dev/null || rm -rf "$dir"
+done
+
+if shm_usable; then
+  verify_tmp="/dev/shm/iglo-base-verify-$$"
+  mkdir -p "$verify_tmp"
+  # after an interrupt, processes the tests started may still be writing
+  # there for a moment while they stop: delete until it stays gone
+  cleanup() {
+    local gone=0
+    for _ in $(seq 20); do
+      rm -rf "$verify_tmp" 2>/dev/null
+      if [[ -e "$verify_tmp" ]]; then
+        gone=0
+      elif ((++gone == 3)); then
+        return 0
+      fi
+      sleep 0.5
+    done
+    echo "verify: could not delete $verify_tmp" >&2
+  }
+  trap cleanup EXIT
+  export TMPDIR="$verify_tmp"
+fi
+
+# Each step runs as a background job in its own process group (job control),
+# and the script waits for it: a signal to the script is handled at once, and
+# goes to the whole step (bun, its test workers and the servers they started).
+set -m
+child=0
+stop() {
+  local code="$1"
+  if ((child != 0)); then
+    kill -TERM -- "-$child" 2>/dev/null
+    wait "$child" 2>/dev/null
+  fi
+  exit "$code"
+}
+trap 'stop 130' INT
+trap 'stop 143' TERM
+trap 'stop 129' HUP
+
+echo "verify: mode $mode$([[ $mode == changed ]] && echo " against $changed_ref"), reference $((with_reference)), TMPDIR ${TMPDIR:-default}"
+
+failed=()
+step() {
+  local name="$1"
+  shift
+  echo
+  echo "=== $name: $*"
+  local start=$SECONDS
+  # (a background job that read the terminal would be stopped)
+  "$@" </dev/null &
+  child=$!
+  wait "$child"
+  local code=$?
+  child=0
+  echo "=== $name: exit $code after $((SECONDS - start)) s"
+  if ((code != 0)); then
+    failed+=("$name")
+    if ((keep_going == 0)); then
+      summary
+      exit "$code"
+    fi
+  fi
+}
+
+summary() {
+  echo
+  if ((${#failed[@]} == 0)); then
+    echo "verify: passed in $SECONDS s"
+  else
+    echo "verify: FAILED (${failed[*]}) after $SECONDS s"
+  fi
+}
+
+step lint bun run lint
+step format:check bun run format:check
+step typecheck bun run typecheck
+if [[ $mode == changed ]]; then
+  step test bun scripts/test.ts "--changed=$changed_ref"
+  if ((with_reference)); then
+    step test:reference:prepare bun run upstream:prepare
+    step test:reference bun scripts/test.ts "--changed=$changed_ref" --path-ignore-patterns "" test/differential
+  fi
+else
+  step test bun run test
+  step build bun run build
+  step sdk:check-package bun run sdk:check-package
+  if ((with_reference)); then
+    step test:reference bun run test:reference
+  fi
+fi
+
+summary
+((${#failed[@]} == 0))
