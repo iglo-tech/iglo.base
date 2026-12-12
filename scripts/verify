@@ -10,6 +10,13 @@
 #                                    by changes against REF (default origin/main)
 #                                    (`bun test --changed`); with --with-reference
 #                                    the affected differential files run too
+#   scripts/verify --reference-only  only test:reference (CI runs it as a job of
+#                                    its own next to the full run); of --full,
+#                                    --changed and --reference-only the last wins
+#   scripts/verify --shard=K/N       run only shard K of N of the test files in
+#                                    test and test:reference (`bun test --shard`,
+#                                    balanced by test/timings.json); the N shards
+#                                    together run every file once (CI)
 #   scripts/verify --keep-going      run every step even after one fails (CI)
 #
 # Test files run in parallel worker processes (scripts/test.ts). On Linux the
@@ -24,12 +31,26 @@ mode=full
 changed_ref=origin/main
 with_reference=0
 keep_going=0
+shard_args=()
 for arg in "$@"; do
   case "$arg" in
     --full) mode=full ;;
     --changed) mode=changed ;;
     --changed=*) mode=changed changed_ref="${arg#--changed=}" ;;
     --with-reference) with_reference=1 ;;
+    --reference-only) mode=reference ;;
+    --shard=*)
+      if [[ ! "${arg#--shard=}" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]; then
+        echo "verify: $arg is not --shard=K/N" >&2
+        exit 2
+      fi
+      shard="${arg#--shard=}"
+      if ((${shard%/*} > ${shard#*/})); then
+        echo "verify: $arg: K must be at most N" >&2
+        exit 2
+      fi
+      shard_args=("$arg")
+      ;;
     --keep-going) keep_going=1 ;;
     -h | --help)
       sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'
@@ -41,6 +62,15 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+if [[ $mode == changed && ${#shard_args[@]} -gt 0 ]]; then
+  echo "verify: --shard does not combine with --changed" >&2
+  exit 2
+fi
+if [[ $mode == reference && $with_reference == 1 ]]; then
+  echo "verify: --reference-only does not combine with --with-reference" >&2
+  exit 2
+fi
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -113,7 +143,7 @@ trap 'stop 130' INT
 trap 'stop 143' TERM
 trap 'stop 129' HUP
 
-echo "verify: mode $mode$([[ $mode == changed ]] && echo " against $changed_ref"), reference $((with_reference)), TMPDIR ${TMPDIR:-default}"
+echo "verify: mode $mode$([[ $mode == changed ]] && echo " against $changed_ref"), reference $((with_reference)), ${shard_args[*]:-no shard}, TMPDIR ${TMPDIR:-default}"
 
 failed=()
 step() {
@@ -147,6 +177,13 @@ summary() {
   fi
 }
 
+if [[ $mode == reference ]]; then
+  step test:reference bun run test:reference "${shard_args[@]}"
+  summary
+  ((${#failed[@]} == 0))
+  exit
+fi
+
 step lint bun run lint
 step format:check bun run format:check
 step typecheck bun run typecheck
@@ -157,11 +194,11 @@ if [[ $mode == changed ]]; then
     step test:reference bun scripts/test.ts "--changed=$changed_ref" --path-ignore-patterns "" test/differential
   fi
 else
-  step test bun run test
+  step test bun run test "${shard_args[@]}"
   step build bun run build
   step sdk:check-package bun run sdk:check-package
   if ((with_reference)); then
-    step test:reference bun run test:reference
+    step test:reference bun run test:reference "${shard_args[@]}"
   fi
 fi
 
