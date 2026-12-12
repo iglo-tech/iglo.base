@@ -39,7 +39,7 @@ jobs:
     steps:
       # runner IO and git tweaks (no TRIM on deletes, more dirty-page cache,
       # parallel checkout, slimmer apt); before checkout. Reviewed at this SHA.
-      - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # v0.6.0
+      - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # main @ 2026-12-12 (after v0.5.0)
         with:
           docker: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,7 +66,7 @@ jobs:
           - { platform: linux-x64, runner: ubuntu-latest }
           - { platform: linux-arm64, runner: ubuntu-24.04-arm }
     steps:
-      - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # v0.6.0
+      - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # main @ 2026-12-12 (after v0.5.0)
         with:
           docker: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

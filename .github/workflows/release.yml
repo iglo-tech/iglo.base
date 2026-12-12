@@ -61,7 +61,7 @@ jobs:
           - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, check: false }
     steps:
       # runner IO and git tweaks (see ci.yml); before checkout
-      - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # v0.6.0
+      - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # main @ 2026-12-12 (after v0.5.0)
         with:
           docker: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,6 +97,7 @@ jobs:
       # run it locally or via the CI workflow before tagging). `check` ends
       # with an untagged build, which the next step replaces. Only linux-x64
       # runs it here (D25); linux-arm64 runs it in ci.yml, on demand.
+      # Skipped after a ci.yml pass on this commit (D45).
       - name: Check
         if: matrix.check && steps.ci.outputs.passed != 'true'
         run: bun run check

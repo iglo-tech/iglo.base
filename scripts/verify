@@ -11,7 +11,8 @@
 #                                    (`bun test --changed`); with --with-reference
 #                                    the affected differential files run too
 #   scripts/verify --reference-only  only test:reference (CI runs it as a job of
-#                                    its own next to the full run)
+#                                    its own next to the full run); of --full,
+#                                    --changed and --reference-only the last wins
 #   scripts/verify --shard=K/N       run only shard K of N of the test files in
 #                                    test and test:reference (`bun test --shard`,
 #                                    balanced by test/timings.json); the N shards
@@ -43,6 +44,11 @@ for arg in "$@"; do
         echo "verify: $arg is not --shard=K/N" >&2
         exit 2
       fi
+      shard="${arg#--shard=}"
+      if ((${shard%/*} > ${shard#*/})); then
+        echo "verify: $arg: K must be at most N" >&2
+        exit 2
+      fi
       shard_args=("$arg")
       ;;
     --keep-going) keep_going=1 ;;
@@ -56,6 +62,15 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+if [[ $mode == changed && ${#shard_args[@]} -gt 0 ]]; then
+  echo "verify: --shard does not combine with --changed" >&2
+  exit 2
+fi
+if [[ $mode == reference && $with_reference == 1 ]]; then
+  echo "verify: --reference-only does not combine with --with-reference" >&2
+  exit 2
+fi
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -127,11 +142,6 @@ stop() {
 trap 'stop 130' INT
 trap 'stop 143' TERM
 trap 'stop 129' HUP
-
-if [[ $mode == changed && ${#shard_args[@]} -gt 0 ]]; then
-  echo "verify: --shard does not combine with --changed" >&2
-  exit 2
-fi
 
 echo "verify: mode $mode$([[ $mode == changed ]] && echo " against $changed_ref"), reference $((with_reference)), ${shard_args[*]:-no shard}, TMPDIR ${TMPDIR:-default}"
 
