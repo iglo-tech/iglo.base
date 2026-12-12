@@ -434,7 +434,9 @@ describe("onRequest: concurrent requests", () => {
 
     expect(results.map((r) => r.seenId)).toEqual(["u1", "u2"]);
     expect(results[0]?.seenPb).not.toBe(results[1]?.seenPb);
-    expect(api.calls.map((c) => idOf(c.headers.get("authorization")))).toEqual(["u1", "u2"]);
+    // the two refreshes race (each first hashes its token for the session
+    // cache), so only which users were refreshed counts, not their order
+    expect(api.calls.map((c) => idOf(c.headers.get("authorization"))).sort()).toEqual(["u1", "u2"]);
   });
 });
 
