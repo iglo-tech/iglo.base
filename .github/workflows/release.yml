@@ -49,6 +49,10 @@ jobs:
     name: build (${{ matrix.os }}_${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
+    permissions:
+      contents: read
+      # to look up ci.yml runs on this commit (the Check step below)
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -56,18 +60,45 @@ jobs:
           - { os: linux, arch: amd64, runner: ubuntu-latest, check: true }
           - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, check: false }
     steps:
+      # runner IO and git tweaks (see ci.yml); before checkout
+      - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # v0.6.0
+        with:
+          docker: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # the "packageManager" field pins the Bun version
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      # The CI workflow (ci.yml) runs a superset of `bun run check` (plus
+      # test:reference) on both platforms. When a ci.yml run on exactly this
+      # commit succeeded, the Check step is skipped; otherwise it runs.
+      - name: CI passed on this commit?
+        id: ci
+        if: matrix.check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          # on an API error (gh prints the error body) Check runs
+          if ! run="$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=1" \
+            --jq '.workflow_runs[0] | select(.head_sha == env.SHA and .conclusion == "success") | .html_url')"; then
+            run=""
+          fi
+          if printf '%s' "$run" | grep -Eq '^https://github\.com/[^ ]+/actions/runs/[0-9]+$'; then
+            echo "ci.yml passed on $SHA: $run; skipping Check"
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no successful ci.yml run on $SHA; running Check"
+          fi
       # The same gate as ci.yml minus test:reference (more than 10 minutes;
       # run it locally or via the CI workflow before tagging). `check` ends
       # with an untagged build, which the next step replaces. Only linux-x64
       # runs it here (D25); linux-arm64 runs it in ci.yml, on demand.
       - name: Check
-        if: matrix.check
+        if: matrix.check && steps.ci.outputs.passed != 'true'
         run: bun run check
       - name: Build
         env:

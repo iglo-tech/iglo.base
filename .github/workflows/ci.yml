@@ -11,33 +11,64 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The same checks as `scripts/verify --with-reference` on the host (AGENTS.md),
+# on linux-x64 and linux-arm64 (linux-arm64 exists only as a GitHub runner, so
+# this is where that platform is tested; D24, D35). To shorten the wall time,
+# each platform runs them as parallel jobs: `check` runs everything except
+# test:reference, and `reference` runs test:reference, both with their test
+# files split into shards (`bun test --shard`, balanced by test/timings.json).
+# The shards of one platform together run every test file exactly once; the
+# short steps (lint, format:check, typecheck, build, sdk:check-package) run in
+# each `check` shard. Every step of a job runs (--keep-going), so one run
+# reports all failures. release.yml skips its own check for a commit on which
+# this workflow passed.
 jobs:
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    name: check (${{ matrix.platform }}, ${{ matrix.shard }}/2)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux-x64, linux-arm64]
+        # the shard count is also in the verify step below
+        shard: [1, 2]
+        include:
+          - { platform: linux-x64, runner: ubuntu-latest }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
     steps:
+      # runner IO and git tweaks (no TRIM on deletes, more dirty-page cache,
+      # parallel checkout, slimmer apt); before checkout. Reviewed at this SHA.
+      - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # v0.6.0
+        with:
+          docker: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # the "packageManager" field pins the Bun version
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .upstream
-          key: upstream-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('test/differential/upstream.lock') }}
-      # the same entrypoint as on the host (AGENTS.md): lint, format:check,
-      # typecheck, test, build, sdk:check-package, then test:reference, with
-      # parallel test files and TMPDIR in /dev/shm; every step runs, so one
-      # run reports all failures
-      - run: scripts/verify --with-reference --keep-going
+      # lint, format:check, typecheck, test (this shard), build,
+      # sdk:check-package, with parallel test files and TMPDIR in /dev/shm
+      - run: scripts/verify --shard=${{ matrix.shard }}/2 --keep-going
 
-  # linux-arm64 exists only as a GitHub runner, so this job is where that
-  # platform is tested (D24, D35). Same commands as `check`; on demand only.
-  check-linux-arm64:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+  reference:
+    name: reference (${{ matrix.platform }}, ${{ matrix.shard }}/2)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux-x64, linux-arm64]
+        # the shard count is also in the verify step below
+        shard: [1, 2]
+        include:
+          - { platform: linux-x64, runner: ubuntu-latest }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
     steps:
+      - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # v0.6.0
+        with:
+          docker: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -47,4 +78,4 @@ jobs:
         with:
           path: .upstream
           key: upstream-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('test/differential/upstream.lock') }}
-      - run: scripts/verify --with-reference --keep-going
+      - run: scripts/verify --reference-only --shard=${{ matrix.shard }}/2 --keep-going
