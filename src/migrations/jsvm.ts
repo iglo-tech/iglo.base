@@ -129,7 +129,9 @@ function runFile(config: JsvmConfig, file: string, content: string, list: Array<
   try {
     script = new vm.Script(content, { filename });
   } catch (error) {
-    throw new SyntaxError(`SyntaxError: ${filename}: ${(error as Error).message}`);
+    throw new SyntaxError(`SyntaxError: ${filename}: ${(error as Error).message}`, {
+      cause: error,
+    });
   }
   script.runInContext(context);
 }
