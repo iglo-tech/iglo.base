@@ -1,3 +1,4 @@
+import { hasForbiddenPKCharacter } from "@/fields/text";
 import type { RequestInfo } from "@/app/event-request";
 import { Database } from "bun:sqlite";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -9,6 +10,15 @@ import type { Databases } from "@/db/base";
 import { events, policies } from "@/webhooks/events";
 import { post, sign, authentic, publicAddress } from "@/webhooks/wire";
 import type { Post } from "@/webhooks/wire";
+
+function boundedRecordId(id: string) {
+  return (
+    id.length > 0 &&
+    id.length <= 200 &&
+    Array.from(id).length <= 100 &&
+    !hasForbiddenPKCharacter(id)
+  );
+}
 
 interface Config {
   appId: string;
@@ -174,6 +184,10 @@ export class Webhooks {
     if (!this.config.policy.includes(event) || !this.matches(data)) {
       return true;
     }
+    // A matching policy must never approve an ambiguous, omitted target.
+    if (data.recordId !== undefined && !boundedRecordId(data.recordId)) {
+      return false;
+    }
     if (this.active >= 16) {
       return false;
     }
@@ -197,11 +211,11 @@ export class Webhooks {
   }
   private payload(data: Data) {
     const safe = { ...data };
-    for (const field of ["collectionId", "recordId"] as const) {
-      const value = safe[field];
-      if (value !== undefined && !/^\w{1,100}$/.test(value)) {
-        delete safe[field];
-      }
+    if (safe.collectionId !== undefined && !/^\w{1,100}$/.test(safe.collectionId)) {
+      delete safe.collectionId;
+    }
+    if (safe.recordId !== undefined && !boundedRecordId(safe.recordId)) {
+      delete safe.recordId;
     }
     const raw = JSON.stringify(safe);
     if (Buffer.byteLength(raw) > 130_000) {

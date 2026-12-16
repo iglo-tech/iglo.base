@@ -61,9 +61,6 @@ export function webhookRequest(): Handler<RequestEvent> {
       }
       const target = e.request.pathValue("id") || e.request.pathValue("recordId");
       if (target) {
-        if (!/^\w{1,100}$/.test(target)) {
-          return e.notFoundError("", null);
-        }
         data.recordId = target;
       }
       if (event !== "onBatchRequest" && !(await hooks.allow(event, data))) {
