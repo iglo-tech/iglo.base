@@ -25,6 +25,7 @@ export async function combinedServer(
   );
   const attempts: Array<string> = [];
   let veto = "";
+  const policy = ["onRecordAuthRequest", "onRecordAuthWithOAuth2Request", "onRecordCreateRequest"];
   const receiver = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -35,7 +36,7 @@ export async function combinedServer(
         return new Response(null, { status: 403 });
       }
       const body = JSON.parse(new TextDecoder().decode(raw)) as { id: string; event: string };
-      if (body.event === "onRecordAuthRequest" || body.event === "onRecordAuthWithOAuth2Request") {
+      if (policy.includes(body.event)) {
         const reply = JSON.stringify({ id: body.id, allow: veto !== body.event });
         return new Response(reply, { headers: { "X-Iglo-Signature": sign(key, reply) } });
       }
@@ -56,7 +57,7 @@ export async function combinedServer(
       ip: "93.184.216.34",
       url: "https://hooks.example.invalid/events",
       secretEnv: "SIGNING_KEY",
-      policy: ["onRecordAuthRequest", "onRecordAuthWithOAuth2Request"],
+      policy,
       notify: ["onRecordAfterCreateSuccess"],
     }),
   );
