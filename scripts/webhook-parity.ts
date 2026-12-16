@@ -31,7 +31,7 @@ if (
 }
 
 function boundary(e: string): string {
-  const paths = [...routes].filter(([, name]) => name === e).map(([route]) => route);
+  const paths = [...routes].flatMap(([route, name]) => (name === e ? [route] : []));
   if (paths.length) {
     return paths.join("<br>");
   }

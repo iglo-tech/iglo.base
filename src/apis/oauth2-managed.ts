@@ -219,7 +219,7 @@ async function authorize(
   ) {
     throw new Error("Auth policy denied");
   }
-  const changes = await decide(p, e.app.clock, user, before.record?.id);
+  const changes = await decide(p, e.app.clock, (key) => e.app.getenv(key), user, before.record?.id);
   const candidate = before.record ?? provision(c, user, { ...p.presets, ...changes });
   if (!before.record) {
     await run(settlePasswordHashes(e.app, candidate));

@@ -38,9 +38,9 @@ function object(value: unknown): value is Setup {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function oauthPolicies(): Map<string, OAuthPolicy> {
+export function oauthPolicies(getenv: (key: string) => string): Map<string, OAuthPolicy> {
   const policies = new Map<string, OAuthPolicy>();
-  const entries: unknown = JSON.parse(process.env["IGLO_OAUTH2"] ?? "[]");
+  const entries: unknown = JSON.parse(getenv("IGLO_OAUTH2") || "[]");
   if (!Array.isArray(entries)) {
     throw new Error("Invalid IGLO_OAUTH2");
   }
@@ -68,7 +68,7 @@ export function oauthPolicies(): Map<string, OAuthPolicy> {
       timeout < 1 ||
       timeout > 10_000 ||
       typeof p.secretEnv !== "string" ||
-      (process.env[p.secretEnv]?.length ?? 0) < 32
+      (getenv(p.secretEnv)?.length ?? 0) < 32
     ) {
       throw new Error("Invalid IGLO_OAUTH2 policy");
     }
@@ -106,6 +106,7 @@ export async function readJSONBytes(response: Response): Promise<Buffer> {
 export async function decide(
   policy: OAuthPolicy,
   clock: Clock,
+  getenv: (key: string) => string,
   identity: { email: string; sub: string },
   recordId?: string,
 ): Promise<Setup> {
@@ -124,7 +125,7 @@ export async function decide(
       presets: recordId ? undefined : policy.presets,
     },
   });
-  const secret = process.env[policy.secretEnv];
+  const secret = getenv(policy.secretEnv);
   if (!secret) {
     throw new Error("Missing OAuth2 policy secret");
   }
