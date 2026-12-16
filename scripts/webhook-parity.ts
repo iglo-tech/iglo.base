@@ -31,13 +31,12 @@ if (
 }
 
 function boundary(e: string): string {
-  for (const [route, name] of routes) {
-    if (name === e) {
-      return route;
-    }
+  const paths = [...routes].filter(([, name]) => name === e).map(([route]) => route);
+  if (paths.length) {
+    return paths.join("<br>");
   }
   if (e === "onRecordAuthRequest") {
-    return "Auth response before MFA";
+    return "Before managed provisioning or at auth response before MFA";
   }
   if (e === "onRecordEnrich") {
     return "Record response enrichment";
