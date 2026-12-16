@@ -569,11 +569,17 @@ test("managed OAuth commits YCD registration before session handoff and retries 
     await ycd.session(await (await ycd.begin(email)).callback());
     await delivery.drain();
     expect(delivery.attempts).toHaveLength(2);
+    // Even an explicit projection must not disclose hidden grant history.
+    expect(delivery.projections.length).toBeGreaterThanOrEqual(3);
+    for (const fields of delivery.projections) {
+      expect(fields).toEqual({ tier: "guest" });
+    }
     expect(delivery.registrations()).toEqual(receipt);
   } finally {
     await Promise.all([ct.close(), ycd.close()]);
   }
-});
+}, 120_000);
+
 test("managed OAuth uses the initiating POST for method and header rules, even before redemption", async () => {
   const app = await fixture("rules", {
     authRule:

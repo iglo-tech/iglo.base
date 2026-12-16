@@ -24,6 +24,8 @@ export async function combinedServer(
     Math.floor(time / 1000),
   );
   const attempts: Array<string> = [];
+  const projections: Array<object> = [];
+  const decisions = new Set<string>();
   let veto = "";
   const policy = ["onRecordAuthRequest", "onRecordAuthWithOAuth2Request", "onRecordCreateRequest"];
   const receiver = Bun.serve({
@@ -35,8 +37,29 @@ export async function combinedServer(
       if (!authentic(key, raw, request.headers.get("X-Iglo-Signature"))) {
         return new Response(null, { status: 403 });
       }
-      const body = JSON.parse(new TextDecoder().decode(raw)) as { id: string; event: string };
+      const body = JSON.parse(new TextDecoder().decode(raw)) as {
+        id: string;
+        event: string;
+        appId: string;
+        timestamp: number;
+        data: { collectionId: string; fields?: object };
+      };
+      if (
+        body.appId !== "YCD" ||
+        body.data.collectionId !== collectionId ||
+        !Number.isSafeInteger(body.timestamp) ||
+        Math.abs(time / 1000 - body.timestamp) > 60
+      ) {
+        return new Response(null, { status: 403 });
+      }
+      if (body.data.fields) {
+        projections.push(body.data.fields);
+      }
       if (policy.includes(body.event)) {
+        if (decisions.has(body.id)) {
+          return new Response(null, { status: 403 });
+        }
+        decisions.add(body.id);
         const reply = JSON.stringify({ id: body.id, allow: veto !== body.event });
         return new Response(reply, { headers: { "X-Iglo-Signature": sign(key, reply) } });
       }
@@ -57,6 +80,7 @@ export async function combinedServer(
       ip: "93.184.216.34",
       url: "https://hooks.example.invalid/events",
       secretEnv: "SIGNING_KEY",
+      fields: ["tier", "grantAddress", "grantSubject"],
       policy,
       notify: ["onRecordAfterCreateSuccess"],
     }),
@@ -99,6 +123,7 @@ export async function combinedServer(
       veto = event;
     },
     attempts,
+    projections,
     registrations: inbox.registrations,
     drain: () => hooks.drain(),
     async recover() {
