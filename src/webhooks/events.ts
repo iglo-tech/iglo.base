@@ -22,6 +22,7 @@ export const routes = new Map([
   ["DELETE " + records + "/{id}", "onRecordDeleteRequest"],
   ["POST " + collection + "/auth-refresh", "onRecordAuthRefreshRequest"],
   ["POST " + collection + "/auth-with-password", "onRecordAuthWithPasswordRequest"],
+  ["GET " + collection + "/oauth2/callback", "onRecordAuthWithOAuth2Request"],
   ["POST " + collection + "/auth-with-oauth2", "onRecordAuthWithOAuth2Request"],
   ["POST " + collection + "/auth-with-otp", "onRecordAuthWithOTPRequest"],
   ["POST " + collection + "/request-otp", "onRecordRequestOTPRequest"],

@@ -423,6 +423,14 @@ test("managed OAuth commits YCD registration before session handoff and retries 
     for (const address of ["blocked@example.com", "rollback@example.com"]) {
       expect((await (await ycd.begin(address)).callback()).status).toBe(403);
     }
+    for (const event of ["onRecordAuthWithOAuth2Request", "onRecordAuthRequest"]) {
+      delivery.veto(event);
+      const rejected = await (await ycd.begin(email)).callback();
+      expect(rejected.status).toBe(403);
+      expect(cookie(rejected, "session")).toBe("");
+      expect(queryRows(ycd.dataDir, "SELECT id FROM users WHERE email=?", email)).toEqual([]);
+    }
+    delivery.veto("");
     await delivery.drain();
     expect(delivery.attempts).toEqual([]);
     const first = await ycd.begin(email);

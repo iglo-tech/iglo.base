@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { newRouter } from "@/apis/base";
 import { handleRequest } from "@/server/serve";
+import { sign, authentic } from "@/webhooks/wire";
 import { Webhooks } from "@/webhooks/delivery";
 import { openFixtureApp } from "@test/app/app";
 import { registrationReceiver } from "@test/migration/registration";
@@ -23,12 +24,21 @@ export async function combinedServer(
     Math.floor(time / 1000),
   );
   const attempts: Array<string> = [];
+  let veto = "";
   const receiver = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     maxRequestBodySize: 16_384,
     async fetch(request) {
-      const body = (await request.clone().json()) as { id: string };
+      const raw = await request.clone().bytes();
+      if (!authentic(key, raw, request.headers.get("X-Iglo-Signature"))) {
+        return new Response(null, { status: 403 });
+      }
+      const body = JSON.parse(new TextDecoder().decode(raw)) as { id: string; event: string };
+      if (body.event === "onRecordAuthRequest" || body.event === "onRecordAuthWithOAuth2Request") {
+        const reply = JSON.stringify({ id: body.id, allow: veto !== body.event });
+        return new Response(reply, { headers: { "X-Iglo-Signature": sign(key, reply) } });
+      }
       const response = await inbox.receive(request);
       if (!response.ok) {
         return response;
@@ -46,7 +56,7 @@ export async function combinedServer(
       ip: "93.184.216.34",
       url: "https://hooks.example.invalid/events",
       secretEnv: "SIGNING_KEY",
-      policy: [],
+      policy: ["onRecordAuthRequest", "onRecordAuthWithOAuth2Request"],
       notify: ["onRecordAfterCreateSuccess"],
     }),
   );
@@ -66,7 +76,10 @@ export async function combinedServer(
         if (!response.ok) {
           throw new Error("Unacknowledged");
         }
-        return { body: await response.bytes() };
+        return {
+          body: await response.bytes(),
+          signature: response.headers.get("X-Iglo-Signature") ?? undefined,
+        };
       },
     );
     app.databases.webhooks = hooks;
@@ -80,6 +93,9 @@ export async function combinedServer(
     fetch: (request, listener) => handleRequest(app, mux, request, listener.requestIP(request)),
   });
   return {
+    veto(event: string) {
+      veto = event;
+    },
     attempts,
     registrations: inbox.registrations,
     drain: () => hooks.drain(),

@@ -208,6 +208,17 @@ async function authorize(
   user: Identity,
   before: ReturnType<typeof resolveIdentity>,
 ): Promise<AuthRecord> {
+  // A generic auth veto must precede provisioning. A new account has no ID yet.
+  const hooks = e.app.databases.webhooks;
+  if (
+    hooks &&
+    !(await hooks.allow("onRecordAuthRequest", {
+      collectionId: c.id,
+      recordId: before.record?.id,
+    }))
+  ) {
+    throw new Error("Auth policy denied");
+  }
   const changes = await decide(p, e.app.clock, user, before.record?.id);
   const candidate = before.record ?? provision(c, user, { ...p.presets, ...changes });
   if (!before.record) {
@@ -383,7 +394,13 @@ export function bindManagedOAuth(
           ) {
             return deny();
           }
-          return await recordAuthResponseWithNewToken(e, record, MFAMethodOAuth2, undefined);
+          return await recordAuthResponseWithNewToken(
+            e,
+            record,
+            MFAMethodOAuth2,
+            undefined,
+            "approvedAtCallback",
+          );
         }
         const query = e.request.query();
         // Keep authorization codes and untrusted callback parameters out of

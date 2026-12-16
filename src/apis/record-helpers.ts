@@ -92,6 +92,7 @@ export async function recordAuthResponseWithNewToken(
   authRecord: Record,
   authMethod: string,
   meta: unknown,
+  authPolicy: "check" | "approvedAtCallback" = "check",
 ): Promise<HandlerResult> {
   let token: string;
   try {
@@ -100,7 +101,7 @@ export async function recordAuthResponseWithNewToken(
     return e.internalServerError("Failed to create auth token.", error);
   }
 
-  return recordAuthResponse(e, authRecord, token, authMethod, meta);
+  return recordAuthResponse(e, authRecord, token, authMethod, meta, authPolicy);
 }
 
 // recordAuthResponse; meta is omitted from the body when undefined (Go's
@@ -111,6 +112,7 @@ export async function recordAuthResponse(
   token: string,
   authMethod: string,
   meta: unknown,
+  authPolicy: "check" | "approvedAtCallback" = "check",
 ): Promise<HandlerResult> {
   if (authRecord.isSuperuser()) {
     const allowedIPs = e.app.settings.SuperuserIPs ?? [];
@@ -149,7 +151,7 @@ export async function recordAuthResponse(
   const hooks = e.app.databases.webhooks;
   if (hooks) {
     const data = { collectionId: authRecord.collection().id, recordId: authRecord.id };
-    if (!(await hooks.allow("onRecordAuthRequest", data))) {
+    if (authPolicy === "check" && !(await hooks.allow("onRecordAuthRequest", data))) {
       return e.forbiddenError("", null);
     }
     hooks.notify("onRecordAuthRequest", data);
