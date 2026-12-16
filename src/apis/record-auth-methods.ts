@@ -61,7 +61,10 @@ function fillLegacyFields(amr: AuthMethodsResponse): void {
   }
 }
 
-export function recordAuthMethods(e: RequestEvent): HandlerResult {
+export function recordAuthMethods(
+  e: RequestEvent,
+  managed?: ReadonlyMap<string, unknown>,
+): HandlerResult {
   const collection = findAuthCollection(e);
   if (collection instanceof ApiError) {
     return collection;
@@ -90,7 +93,7 @@ export function recordAuthMethods(e: RequestEvent): HandlerResult {
     result.mfa.duration = Number(collection.mfa.duration);
   }
 
-  if (!collection.oauth2.enabled) {
+  if (!collection.oauth2.enabled || managed?.has(collection.id)) {
     fillLegacyFields(result);
 
     return e.json(200, result);

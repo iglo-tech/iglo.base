@@ -96,13 +96,21 @@ const options = (user: AuthUser, extra: RecordAuthOptions = {}): RecordAuthOptio
 async function signIn(
   recordAuth: RecordAuthOptions,
   body: JsonObject,
+  upstream = true,
 ): Promise<{ status: number; json: JsonObject }> {
-  const res = await serveTest(newRouter(app, { recordAuth }).buildMux(), {
-    method: "POST",
-    target: "/api/collections/users/auth-with-oauth2",
-    body: JSON.stringify({ code: "123", redirectURL: "https://example.com", ...body }),
-    headers: { "Content-Type": "application/json" },
-  });
+  const res = await serveTest(
+    newRouter(app, {
+      recordAuth: upstream
+        ? { ...recordAuth, upstreamOAuth2: new Set(["_pb_users_auth_"]) }
+        : recordAuth,
+    }).buildMux(),
+    {
+      method: "POST",
+      target: "/api/collections/users/auth-with-oauth2",
+      body: JSON.stringify({ code: "123", redirectURL: "https://example.com", ...body }),
+      headers: { "Content-Type": "application/json" },
+    },
+  );
   return { status: res.status, json: (await res.json()) as JsonObject };
 }
 
@@ -452,4 +460,28 @@ test("the Apple name from the redirect reaches the auth response", async () => {
   } finally {
     stub.restore();
   }
+});
+
+test("default OAuth2 rejects client signup data and leaves unverified accounts alone", async () => {
+  useProvider("oidc");
+  const attempts: Array<JsonObject> = [
+    { email: "other@example.com" },
+    { name: "override" },
+    { tier: "admin" },
+    { verified: true },
+    { customClaims: { admin: true } },
+  ];
+  for (const createData of attempts) {
+    const response = await signIn(options(oauth2User()), { provider: "oidc", createData }, false);
+    expect(response.status).toBe(403);
+  }
+  const unverified = new AuthUser({ id: "unverified", email: "test@example.com" });
+  const before = findAuthRecordByEmail(app, "users", unverified.email);
+  expect((await signIn(options(unverified), { provider: "oidc" }, false)).status).toBe(403);
+  expect(findAuthRecordByEmail(app, "users", unverified.email).tokenKey()).toBe(before.tokenKey());
+  const verified = new AuthUser({ id: "verified", email: "test2@example.com" });
+  expect(
+    (await signIn(options(verified), { provider: "oidc", createData: { name: "ignored" } }, false))
+      .status,
+  ).toBe(200);
 });
