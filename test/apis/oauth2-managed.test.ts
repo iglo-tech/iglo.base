@@ -28,10 +28,11 @@ const cookie = (response: Response, kind: string) =>
     ?.split(";")[0] ?? "";
 
 function canonical(email: string) {
-  const [name, domain] = email.split("@");
+  const normalized = email.toLowerCase();
+  const [name, domain] = normalized.split("@");
   return domain === "gmail.com" || domain === "googlemail.com"
     ? name?.split("+")[0]?.replaceAll(".", "") + "@gmail.com"
-    : email;
+    : normalized;
 }
 
 interface Message {
@@ -178,14 +179,29 @@ async function fixture(
       if (address === "timeout@example.com") {
         return stalled.promise;
       }
-      let allow = !banned.has(address) && !address.endsWith("@disposable.example");
+      let allow = !banned.has(canonical(address)) && !address.endsWith("@disposable.example");
       let changes: JsonObject | undefined;
       if (event === "oauth2.signup") {
-        const response = await fetch(origin + path + "/records?fields=email&perPage=100", {
-          headers: { Authorization: superuserToken },
-        });
-        const { items } = (await response.json()) as { items: Array<{ email: string }> };
-        allow &&= !items.some((row) => canonical(row.email) === canonical(address));
+        // Small pages exercise the entire lookup even with a synthetic data set.
+        for (let page = 1; allow; page++) {
+          const response = await fetch(
+            origin + path + "/records?fields=email&sort=id&perPage=5&page=" + page,
+            {
+              headers: { Authorization: superuserToken },
+            },
+          );
+          if (!response.ok) {
+            return new Response(null, { status: 503 });
+          }
+          const { items, totalPages } = (await response.json()) as {
+            items: Array<{ email: string }>;
+            totalPages: number;
+          };
+          allow = !items.some((row) => canonical(row.email) === canonical(address));
+          if (page >= totalPages) {
+            break;
+          }
+        }
         // Both unique indexes arbitrate the initial grant in the same commit
         // as the account, even after its original email and link are gone.
         if (allow) {
@@ -673,6 +689,27 @@ for (const appId of ["YCD", "Comments Tools"]) {
     async () => {
       const app = await fixture(appId);
       try {
+        const paid = await fetch(app.origin + path + "/records/oap640cot4yru2s", {
+          method: "PATCH",
+          headers: { Authorization: superuserToken, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "Paid.User@Gmail.com",
+            verified: true,
+            tier: "paid",
+            prepaidUsage: 777,
+            prepaidLimit: 50_000,
+          }),
+        });
+        expect(paid.status).toBe(200);
+        const snapshot = () => ({
+          users: queryRows(app.dataDir, "SELECT * FROM users ORDER BY id"),
+          links: queryRows(app.dataDir, "SELECT * FROM _externalAuths ORDER BY id"),
+        });
+        const prior = snapshot();
+        const alias = await (await app.begin("paiduser+promo@googlemail.com")).callback();
+        expect(alias.status).toBe(403);
+        expect(cookie(alias, "session")).toBe("");
+        expect(snapshot()).toEqual(prior);
         const original = "grant@gmail.com";
         const changed = "changed@example.com";
         const originalSub = "id-" + original;
