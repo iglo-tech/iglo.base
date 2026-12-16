@@ -1,6 +1,6 @@
 // iglo.base addition. Secrets and signup authority live outside pb_data.
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { Clock } from "@/app/clock";
+import type { App } from "@/app/app";
 
 type Value = string | boolean | number | null | Array<Value> | { [key: string]: Value };
 export type Setup = Record<string, Value>;
@@ -38,9 +38,9 @@ function object(value: unknown): value is Setup {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function oauthPolicies(): Map<string, OAuthPolicy> {
+export function oauthPolicies(app: App): Map<string, OAuthPolicy> {
   const policies = new Map<string, OAuthPolicy>();
-  const entries: unknown = JSON.parse(process.env["IGLO_OAUTH2"] ?? "[]");
+  const entries: unknown = JSON.parse(app.getenv("IGLO_OAUTH2") || "[]");
   if (!Array.isArray(entries)) {
     throw new Error("Invalid IGLO_OAUTH2");
   }
@@ -68,7 +68,7 @@ export function oauthPolicies(): Map<string, OAuthPolicy> {
       timeout < 1 ||
       timeout > 10_000 ||
       typeof p.secretEnv !== "string" ||
-      (process.env[p.secretEnv]?.length ?? 0) < 32
+      app.getenv(p.secretEnv).length < 32
     ) {
       throw new Error("Invalid IGLO_OAUTH2 policy");
     }
@@ -105,7 +105,8 @@ export async function readJSONBytes(response: Response): Promise<Buffer> {
 
 export async function decide(
   policy: OAuthPolicy,
-  clock: Clock,
+  app: App,
+  signal: AbortSignal,
   identity: { email: string; sub: string },
   recordId?: string,
 ): Promise<Setup> {
@@ -114,7 +115,7 @@ export async function decide(
   const body = JSON.stringify({
     id,
     event,
-    timestamp: Math.floor(clock.now().getTime() / 1000),
+    timestamp: Math.floor(app.clock.now().getTime() / 1000),
     appId: policy.appId,
     data: {
       collectionId: policy.collectionId,
@@ -124,8 +125,8 @@ export async function decide(
       presets: recordId ? undefined : policy.presets,
     },
   });
-  const secret = process.env[policy.secretEnv];
-  if (!secret) {
+  const secret = app.getenv(policy.secretEnv);
+  if (secret.length < 32) {
     throw new Error("Missing OAuth2 policy secret");
   }
   const sign = (raw: string | Buffer) => createHmac("sha256", secret).update(raw).digest("hex");
@@ -133,7 +134,7 @@ export async function decide(
     method: "POST",
     body,
     redirect: "error",
-    signal: AbortSignal.timeout(policy.timeoutMs ?? 3000),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(policy.timeoutMs ?? 3000)]),
     headers: { "Content-Type": "application/json", "X-Iglo-Signature": sign(body) },
   });
   const raw = await readJSONBytes(response);

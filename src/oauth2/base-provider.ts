@@ -69,6 +69,7 @@ export class AuthUser {
 export abstract class BaseProvider implements TokenConfig {
   signal: AbortSignal | undefined;
   clock: Clock = systemClock();
+  idTokenLeeway = "";
   // the Extra config options; null is Go's nil map
   // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Go map[string]any: the provider's Extra config options (JSON values of any kind)
   extra: { [key: string]: unknown } | null = null;

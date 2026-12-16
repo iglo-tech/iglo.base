@@ -46,12 +46,13 @@ export function bindRecordAuthApi(
 
   const sub = rg.group("/collections/{collection}");
 
-  const policies = oauthPolicies();
+  const policies = oauthPolicies(app);
   if (policies.size) {
     bindManagedOAuth(app, sub, policies);
   }
-  const compatibility =
-    options.upstreamOAuth2 ?? new Set(process.env["IGLO_OAUTH2_UPSTREAM_COMPAT"]?.split(","));
+  const compatibility = new Set(
+    app.getenv("IGLO_OAUTH2_UPSTREAM_COMPAT").split(",").filter(Boolean),
+  );
   sub
     .GET("/auth-methods", (e) => recordAuthMethods(e, policies))
     .bind(collectionPathRateLimit("", "listAuthMethods"));

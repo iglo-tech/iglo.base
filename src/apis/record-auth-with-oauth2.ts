@@ -72,7 +72,6 @@ const providerRequestTimeoutMs = 30_000;
 
 // The test seams of the flow (see newRouter): nothing in the executable sets them.
 export interface RecordAuthOptions {
-  upstreamOAuth2?: ReadonlySet<string>;
   // OAuth2ProviderConfig.InitProvider
   initProvider?: (config: OAuth2ProviderConfig) => BaseProvider;
   // the options of the avatar download
@@ -166,6 +165,7 @@ export async function recordAuthWithOAuth2(
 
   provider.signal = AbortSignal.timeout(providerRequestTimeoutMs);
   provider.clock = e.app.clock;
+  provider.idTokenLeeway = e.app.getenv("PB_ID_TOKEN_LEEWAY");
   provider.redirectURL = form.RedirectURL;
 
   const opts: Array<[string, string]> = [];
@@ -219,6 +219,20 @@ export async function recordAuthWithOAuth2(
   } catch (error) {
     if (!isNoRows(error)) {
       return e.internalServerError("Failed OAuth2 relation check.", error);
+    }
+  }
+
+  if (!compatibility?.has(collection.id)) {
+    if (!authUser.id.trim()) {
+      return e.forbiddenError("Missing OAuth2 identity.", null);
+    }
+    if (!verifiedProviderEmail(form.Provider, authUser)) {
+      // An existing subject link authenticates independently of the profile
+      // address. Never copy an unproven address into an empty local email.
+      if (!externalAuthRel) {
+        return e.forbiddenError("OAuth2 requires a verified email.", null);
+      }
+      authUser.email = "";
     }
   }
 
@@ -311,6 +325,42 @@ export async function recordAuthWithOAuth2(
 }
 
 // -------------------------------------------------------------------
+
+// Only adapters which establish email ownership may create or link by
+// address. Profile address fields alone do not establish ownership.
+function verifiedProviderEmail(provider: string, user: AuthUser): boolean {
+  if (!user.email) {
+    return false;
+  }
+  switch (provider) {
+    case "oidc":
+    case "oidc2":
+    case "oidc3":
+    case "google":
+    case "apple": {
+      const raw = user.rawUser;
+      const verified = raw?.["email_verified"];
+      return (
+        raw?.["email"] === user.email &&
+        raw["sub"] === user.id &&
+        (verified === true || (provider === "apple" && verified === "true"))
+      );
+    }
+    // These adapters assign email only after a provider-specific check.
+    case "github":
+    case "gitea":
+    case "bitbucket":
+    case "discord":
+    case "gitlab":
+    case "kakao":
+    case "livechat":
+    case "patreon":
+    case "monday":
+      return true;
+    default:
+      return false;
+  }
+}
 
 const tags = (name: string) => ({ form: name, json: name });
 

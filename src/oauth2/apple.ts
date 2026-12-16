@@ -89,7 +89,7 @@ export class Apple extends BaseProvider {
     parseUnverifiedToken(idToken, claims);
 
     // validate common claims per https://developer.apple.com/documentation/sign_in_with_apple/sign_in_with_apple_rest_api/verifying_a_user#3383769
-    validateAppleClaims(claims, this.clock, this.clientId);
+    validateAppleClaims(claims, this.clock, this.clientId, this.idTokenLeeway);
 
     // validate id_token signature
     //
@@ -109,7 +109,12 @@ export class Apple extends BaseProvider {
 // the validator of apple.go: an expiration is required, the issued-at and
 // the expiration are checked with the id_token leeway, and the issuer and
 // the audience must match. Every failed check is reported.
-function validateAppleClaims(claims: MapClaims, clock: Clock, audience: string): void {
+function validateAppleClaims(
+  claims: MapClaims,
+  clock: Clock,
+  audience: string,
+  leeway: string,
+): void {
   const errors: Array<string> = [];
 
   const exp = claims["exp"];
@@ -120,7 +125,7 @@ function validateAppleClaims(claims: MapClaims, clock: Clock, audience: string):
   try {
     validateClaims(claims, clock, {
       verifyIat: true,
-      leewaySeconds: idTokenLeewaySeconds(),
+      leewaySeconds: idTokenLeewaySeconds(leeway),
       audience,
       parserPrefix: false,
     });
