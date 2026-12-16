@@ -17,7 +17,7 @@
 // Unlike os.Open, a name that is neither a regular file nor a directory
 // (a FIFO, a device) is not opened: it is not found.
 //
-// Bun.serve adds "Content-Disposition: filename=<base name>" to a response
+// Bun.serve adds a Content-Disposition header with the filename to a response
 // whose body is a file opened by path, unless its Content-Type is text/,
 // image/, font/, audio/, video/, JSON or WASM; upstream sends no such
 // header. A file of another type (by its name or its first bytes, as

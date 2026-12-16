@@ -136,7 +136,7 @@ jobs:
           mkdir -p release/stage
           cp dist/iglo-base LICENSE release/stage/
           cat > release/stage/README.txt <<EOF
-          iglo-base ${VERSION}: a Bun and TypeScript port of PocketBase v0.41.0.
+          iglo-base ${VERSION}: a Bun and TypeScript port of PocketBase v0.42.3.
           Run ./iglo-base serve. Documentation: https://github.com/iglo-tech/iglo.base
           EOF
           (cd release/stage && zip -q -X "../$NAME" iglo-base LICENSE README.txt)
