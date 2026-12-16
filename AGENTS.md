@@ -23,7 +23,7 @@ Managed OAuth2 is an explicit server feature. Read `docs/oauth2.md` before chang
 
 ## Signed webhooks
 
-Operator-configured HTTPS webhooks are supported under `serve` only. Read `docs/design/15-webhooks.md` before changing delivery. Keep policy I/O outside transactions, emit write success only after commit, and keep the queue out of `pb_data`. Never serialize raw models or secrets. Run `bun scripts/webhook-parity.ts` after upstream preparation and keep the runtime inventory test in the differential suite.
+Operator-configured HTTPS webhooks are supported under `serve` only. Read `docs/design/15-webhooks.md` before changing delivery. Keep policy I/O outside transactions, stage write success before commit and promote it only after confirmed commit, and keep the queue out of `pb_data`. Never serialize raw models or secrets. Run `bun scripts/webhook-parity.ts` after upstream preparation and keep the runtime inventory test in the differential suite.
 
 ## No embedded extension surface
 

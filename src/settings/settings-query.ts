@@ -14,6 +14,7 @@ import type { Notifier } from "@/app/notify-watcher";
 import { loadAutobackupJob } from "@/backups/autobackup";
 import type { Row } from "@/db/dbx/query";
 import { isNoRowsError } from "@/db/dbx/rows";
+import { runInTransaction } from "@/db/tx";
 import { saveNoValidate } from "@/db/db";
 import { BaseModel } from "@/db/model";
 import type { Model } from "@/db/model";
@@ -289,10 +290,17 @@ function writeSettings(app: SettingsSaveApp, s: Settings, data: SettingsExport):
   db.webhooks?.model(db, "_params", op);
   db.webhooks?.model(db, "_params", op + "Execute");
   try {
-    saveNoValidate(db, new SettingsExportModel(s, data));
+    if (!db.webhooks) {
+      saveNoValidate(db, new SettingsExportModel(s, data));
+      return;
+    }
+    runInTransaction(db, (tx) => {
+      saveNoValidate(tx, new SettingsExportModel(s, data));
+      tx.webhooks?.model(tx, "_params", "After" + op + "Success");
+    });
   } catch (error) {
     db.webhooks?.model(db, "_params", "After" + op + "Error");
     throw error;
   }
-  db.webhooks?.model(db, "_params", "After" + op + "Success");
+  db.webhooks?.rollback(db, "_params", "After" + op + "Error");
 }

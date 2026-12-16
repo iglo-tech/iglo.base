@@ -112,6 +112,7 @@ import { CollectionTypeAuth } from "@/collections/collection-model";
 import type { Collection } from "@/collections/collection-model";
 import { withDriverErrors } from "@/collections/driver-error";
 import { joinErrors, wrapError } from "@/collections/view";
+import { runInTransaction } from "@/db/tx";
 import type { Databases } from "@/db/base";
 import { deleteModel, saveNoValidate } from "@/db/db";
 import type { DBExporter } from "@/db/db";
@@ -609,7 +610,7 @@ function* afterSuccess(
   successAction: string,
   errorAction: string,
 ): Step {
-  app.databases.webhooks?.model(app.databases, record, "A" + successAction.slice(1) + "Success");
+  app.databases.webhooks?.rollback(app.databases, record, "A" + successAction.slice(1) + "Error");
   const txInfo = app.databases.txInfo();
   if (txInfo === null) {
     yield* callFieldInterceptors(
@@ -819,7 +820,15 @@ function dbWrite(app: RecordsApp, record: Record): Step {
       record,
       record.isNew() ? "CreateExecute" : "UpdateExecute",
     );
-    withDriverErrors(() => saveNoValidate(app.databases, recordRow(record)));
+    if (!app.databases.webhooks) {
+      withDriverErrors(() => saveNoValidate(app.databases, recordRow(record)));
+      return;
+    }
+    const phase = record.isNew() ? "AfterCreateSuccess" : "AfterUpdateSuccess";
+    runInTransaction(app.databases, (db) => {
+      withDriverErrors(() => saveNoValidate(db, recordRow(record)));
+      db.webhooks?.model(db, record, phase);
+    });
   });
 }
 
@@ -866,6 +875,7 @@ function dbDelete(app: RecordsApp, record: Record): Step {
   return syncStep(() => {
     app.databases.webhooks?.model(app.databases, record, "DeleteExecute");
     withDriverErrors(() => deleteModel(app.databases, recordRow(record)));
+    app.databases.webhooks?.model(app.databases, record, "AfterDeleteSuccess");
   });
 }
 

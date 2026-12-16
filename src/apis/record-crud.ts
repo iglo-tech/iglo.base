@@ -37,7 +37,7 @@ import { FieldTypeFile } from "@/fields/file";
 import { PasswordFieldValue } from "@/fields/password";
 import { dynamicCollectionBodyLimit } from "@/middlewares/body-limit";
 import { DefaultRateLimitMiddlewareId } from "@/middlewares/middlewares";
-import { checkCollectionRateLimit, checkRateLimit } from "@/middlewares/rate-limit";
+import { checkRecordRateLimit, checkRateLimit } from "@/middlewares/rate-limit";
 import type { RateLimitRule } from "@/settings/settings-model";
 import { newRecord } from "@/records/record-model";
 import type { DataMap, Record } from "@/records/record-model";
@@ -218,7 +218,7 @@ async function recordsList(
     return e.notFoundError("Missing collection context.", error);
   }
 
-  const rateLimitErr = checkCollectionRateLimit(e, collection, "list");
+  const rateLimitErr = checkRecordRateLimit(e, collection, "list");
   if (rateLimitErr !== undefined) {
     return rateLimitErr;
   }
@@ -345,7 +345,7 @@ async function recordView(e: RequestEvent): Promise<HandlerResult> {
     return e.notFoundError("Missing collection context.", error);
   }
 
-  const rateLimitErr = checkCollectionRateLimit(e, collection, "view");
+  const rateLimitErr = checkRecordRateLimit(e, collection, "view");
   if (rateLimitErr !== undefined) {
     return rateLimitErr;
   }
@@ -418,7 +418,7 @@ export function* recordCreate(e: RequestEvent, io: RecordIO): HandlerStep {
     return e.badRequestError("Unsupported collection type.", null);
   }
 
-  const rateLimitErr = checkCollectionRateLimit(e, collection, "create");
+  const rateLimitErr = checkRecordRateLimit(e, collection, "create");
   if (rateLimitErr !== undefined) {
     return rateLimitErr;
   }
@@ -626,7 +626,7 @@ export function* recordUpdate(e: RequestEvent, io: RecordIO): HandlerStep {
     return e.badRequestError("Unsupported collection type.", null);
   }
 
-  const rateLimitErr = checkCollectionRateLimit(e, collection, "update");
+  const rateLimitErr = checkRecordRateLimit(e, collection, "update");
   if (rateLimitErr !== undefined) {
     return rateLimitErr;
   }
@@ -737,7 +737,7 @@ export function* recordDelete(e: RequestEvent, io: RecordIO): HandlerStep {
     return e.badRequestError("Unsupported collection type.", null);
   }
 
-  const rateLimitErr = checkCollectionRateLimit(e, collection, "delete");
+  const rateLimitErr = checkRecordRateLimit(e, collection, "delete");
   if (rateLimitErr !== undefined) {
     return rateLimitErr;
   }

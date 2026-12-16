@@ -21,17 +21,20 @@ export class SignupIntents {
     )`);
   }
 
-  prepare(link: string, collectionId: string, recordId: string, event: string, data: string) {
-    const id = crypto.randomUUID();
-    this.db.run("INSERT INTO signup_intents VALUES(?,?,?,?,?,?)", [
-      id,
-      link,
-      collectionId,
-      recordId,
-      event,
-      data,
-    ]);
-    return id;
+  // Transfer ownership of the same event. The ordinary completion handler
+  // will find no pending row, including when activation is interrupted.
+  prepare(id: string, link: string, collectionId: string, recordId: string) {
+    this.db.transaction(() => {
+      this.db.run("INSERT INTO signup_intents SELECT id,?,?,?,event,data FROM pending WHERE id=?", [
+        link,
+        collectionId,
+        recordId,
+        id,
+      ]);
+      if (this.db.run("DELETE FROM pending WHERE id=?", [id]).changes !== 1) {
+        throw new Error("Missing staged signup notification");
+      }
+    })();
   }
 
   finish(id: string, committed: boolean, now: number) {
