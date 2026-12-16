@@ -1,3 +1,4 @@
+import type { TextField } from "@/fields/text";
 import { runCli } from "@/cli/root";
 import { fixtureCopy, waitFor } from "@test/notify/support";
 import { freePort } from "@test/support/executable";
@@ -368,6 +369,43 @@ test("unvalidated record IDs never enter attempted or failed events", async () =
   for (const event of received) {
     expect(event.data.recordId).toBeUndefined();
   }
+});
+
+test("custom record IDs survive unrelated subscriptions, matching policies and delivery", async () => {
+  const c = newBaseCollection("custom_ids");
+  c.viewRule = "";
+  const field = c.fields.getByName("id") as TextField;
+  field.pattern = "^[a-z0-9-]+$";
+  field.max = 150;
+  saveCollection(app, c);
+  const view = (id: string) =>
+    serveTest(newRouter(app).buildMux(), { target: "/api/collections/custom_ids/records/" + id });
+  const first = newRecord(c);
+  first.id = "abc-def12345678";
+  saveRecordSync(app, first);
+  const long = newRecord(c);
+  long.id = "a".repeat(101);
+  saveRecordSync(app, long);
+  const unrelated = open({ collectionId: "_pb_users_auth_" });
+  expect((await view(first.id)).status).toBe(200);
+  expect((await view(long.id)).status).toBe(200);
+  await unrelated.close();
+  const hooks = open(
+    { collectionId: c.id, policy: ["onRecordViewRequest"] },
+    policy((m) => m.data.recordId === first.id),
+  );
+  const other = newRecord(c);
+  other.id = "xyz-def12345678";
+  saveRecordSync(app, other);
+  expect((await view(first.id)).status).toBe(200);
+  expect((await view(other.id)).status).toBe(403);
+  expect((await view(long.id)).status).toBe(403);
+  await hooks.drain();
+  expect(received.map((m) => [m.event, m.data.recordId])).toEqual([
+    ["onRecordViewRequest", first.id],
+    ["onRecordViewRequest", other.id],
+    [created, other.id],
+  ]);
 });
 
 test("view, file, update and delete policies distinguish bounded record targets", async () => {
