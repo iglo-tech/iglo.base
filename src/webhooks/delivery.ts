@@ -332,6 +332,17 @@ export class Webhooks {
         : "collection" in subject
           ? this.record(subject)
           : { collectionId: subject.id };
+    // A rejected update can carry a replacement primary key in the body.
+    // Attribute attempts and failures only to the persisted target.
+    if (typeof subject !== "string" && phase.includes("Update") && !phase.endsWith("Success")) {
+      if ("collection" in subject) {
+        if ("recordId" in data) {
+          data.recordId = subject.lastSavedPK() || undefined;
+        }
+      } else {
+        data.collectionId = subject.lastSavedPK() || undefined;
+      }
+    }
     if (
       phase === "Create" ||
       phase === "Validate" ||
