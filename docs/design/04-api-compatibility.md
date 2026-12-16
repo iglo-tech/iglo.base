@@ -80,6 +80,8 @@ These are the only intended differences. Each one follows from removing extensio
 
 | Area | PocketBase v0.42.3 | iglo.base |
 |---|---|---|
+| OAuth2 signup and unverified local accounts | accepts client `createData` and can reset unverified accounts | requires verified provider email for new links and signups, refuses nonempty client signup fields and unverified local logins by default. Explicit upstream compatibility per unmanaged collection for differential cases and migration. See [OAuth2](../oauth2.md). |
+| Server-managed OAuth2 | no managed routes | opted-in collections expose POST `oauth2/start`, GET `oauth2/callback`, POST `oauth2/session`, hide legacy OAuth discovery and refuse `auth-with-oauth2` |
 | Custom routes from hooks or Go | whatever the app registered | 404, like any unknown route |
 | `serve example.com`, `--https` | Let's Encrypt certificates and HTTPS, HTTP redirected to HTTPS | refused at start (D30); TLS belongs to the reverse proxy |
 | Hook side effects | hook-modified requests, responses and records | none |

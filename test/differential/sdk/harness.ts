@@ -526,7 +526,9 @@ export function sdkTest(name: string, options: SdkOptions, fn: Run): void {
       const s3s = { upstream: await s3Of(), iglo: await s3Of() };
       const started = await Promise.allSettled([
         startUpstream({ dataDir: dirs.upstream, args: options.args ?? [] }),
-        startServer(options.args ?? [], dirs.iglo),
+        startServer(options.args ?? [], dirs.iglo, undefined, undefined, {
+          IGLO_OAUTH2_UPSTREAM_COMPAT: "_pb_users_auth_",
+        }),
       ]);
       try {
         for (const s of started) {

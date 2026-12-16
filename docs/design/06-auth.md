@@ -24,10 +24,14 @@ See [Data compatibility](03-data-compatibility.md#tokens) for the format. Rules 
 | Password | `identity` matched against `identityFields` in order (case-insensitive for email), bcrypt verify, `authRule` checked after identity is proven |
 | OTP | `request-otp` creates an `_otps` row (hashed password) and emails it; always returns an `otpId`, even for unknown emails, to avoid enumeration; `auth-with-otp` verifies it and consumes it exactly once (a concurrent or failed consume answers as an invalid OTP; [differences](04-api-compatibility.md)); marks email verified when sent to the record's email |
 | MFA | when `mfa.enabled` and the `mfa.rule` matches, the first factor returns 401 with `mfaId`; the second, different method passes `mfaId` and completes, consuming the session exactly once; `_mfas` rows expire after `mfa.duration` |
-| OAuth2 | code exchange with PKCE, user info mapping (`mappedFields`), `_externalAuths` linking, new record creation (with `createData`), avatar download into the mapped file field, `meta` in the response with upstream's keys (`id`, `name`, `username`, `email`, `avatarURL`, `accessToken`, `refreshToken`, `expiry`, `isNew`, `rawUser`) |
+| OAuth2 | code exchange with PKCE, user info mapping (`mappedFields`), `_externalAuths` linking, new record creation (client fields only in explicit upstream compatibility mode), avatar download into the mapped file field, `meta` in the response with upstream's keys (`id`, `name`, `username`, `email`, `avatarURL`, `accessToken`, `refreshToken`, `expiry`, `isNew`, `rawUser`) |
 | Verification, password reset, email change | the verification and password reset requests always return 204 (no enumeration) and limit resends for two minutes, in memory (taken when the request arrives, so concurrent requests send one email; see [differences](04-api-compatibility.md)); the email change request needs the record's auth token and answers with the send's result; confirm endpoints validate the token type and claims |
 | Impersonate | superusers only, `duration` in the body, non-refreshable token |
 | Auth alerts | on a login from a new device fingerprint, an `_authOrigins` row is stored and the alert email is sent if `authAlert.enabled` |
+
+## Managed OAuth2
+
+[Server-managed OAuth2](../oauth2.md) adds a fixed same-origin code flow and a signed, synchronous signup/login decision outside the transaction. Router-local state binds PKCE and a single-use handoff to the browser. The callback checks a verified subject and email, applies trusted fields only to a new account, and commits the validated account, link and auth-rule check together. Existing records stay unchanged. Session redemption uses the normal auth response, including MFA. The collection ID selects the policy for every route alias. No additional storage or user code runs in the server.
 
 ## OAuth2 providers
 

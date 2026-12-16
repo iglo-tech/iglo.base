@@ -81,12 +81,17 @@ export interface RecordAuthOptions {
 export async function recordAuthWithOAuth2(
   e: RequestEvent,
   options: RecordAuthOptions = {},
+  managed?: ReadonlyMap<string, unknown>,
+  compatibility?: ReadonlySet<string>,
 ): Promise<HandlerResult> {
   const collection = findAuthCollection(e);
   if (collection instanceof ApiError) {
     return collection;
   }
 
+  if (managed?.has(collection.id)) {
+    return e.forbiddenError("Use server-managed OAuth2.", null);
+  }
   if (!collection.oauth2.enabled) {
     return e.forbiddenError(
       "The collection is not configured to allow OAuth2 authentication.",
@@ -160,6 +165,7 @@ export async function recordAuthWithOAuth2(
 
   provider.signal = AbortSignal.timeout(providerRequestTimeoutMs);
   provider.clock = e.app.clock;
+  provider.idTokenLeeway = e.app.getenv("PB_ID_TOKEN_LEEWAY");
   provider.redirectURL = form.RedirectURL;
 
   const opts: Array<[string, string]> = [];
@@ -216,6 +222,20 @@ export async function recordAuthWithOAuth2(
     }
   }
 
+  if (!compatibility?.has(collection.id)) {
+    if (!authUser.id.trim()) {
+      return e.forbiddenError("Missing OAuth2 identity.", null);
+    }
+    if (!verifiedProviderEmail(form.Provider, authUser)) {
+      // An existing subject link authenticates independently of the profile
+      // address. Never copy an unproven address into an empty local email.
+      if (!externalAuthRel) {
+        return e.forbiddenError("OAuth2 requires a verified email.", null);
+      }
+      authUser.email = "";
+    }
+  }
+
   if (externalAuthRel !== undefined) {
     try {
       authRecord = findRecordById(e.app, collection, externalAuthRel.recordRef());
@@ -237,6 +257,20 @@ export async function recordAuthWithOAuth2(
   }
 
   // ---------------------------------------------------------------
+
+  // Upstream resets unverified accounts and their links during login.
+  // Leave them untouched until an operator reconciles the identity.
+  if (authRecord && !authRecord.verified() && !compatibility?.has(collection.id)) {
+    return e.forbiddenError("OAuth2 requires a verified account.", null);
+  }
+  if (
+    !authRecord &&
+    createData &&
+    Object.keys(createData).length &&
+    !compatibility?.has(collection.id)
+  ) {
+    return e.forbiddenError("Client OAuth2 signup fields are disabled.", null);
+  }
 
   const submit: OAuth2Submit = {
     collection,
@@ -291,6 +325,42 @@ export async function recordAuthWithOAuth2(
 }
 
 // -------------------------------------------------------------------
+
+// Only adapters which establish email ownership may create or link by
+// address. Profile address fields alone do not establish ownership.
+function verifiedProviderEmail(provider: string, user: AuthUser): boolean {
+  if (!user.email) {
+    return false;
+  }
+  switch (provider) {
+    case "oidc":
+    case "oidc2":
+    case "oidc3":
+    case "google":
+    case "apple": {
+      const raw = user.rawUser;
+      const verified = raw?.["email_verified"];
+      return (
+        raw?.["email"] === user.email &&
+        raw["sub"] === user.id &&
+        (verified === true || (provider === "apple" && verified === "true"))
+      );
+    }
+    // These adapters assign email only after a provider-specific check.
+    case "github":
+    case "gitea":
+    case "bitbucket":
+    case "discord":
+    case "gitlab":
+    case "kakao":
+    case "livechat":
+    case "patreon":
+    case "monday":
+      return true;
+    default:
+      return false;
+  }
+}
 
 const tags = (name: string) => ({ form: name, json: name });
 

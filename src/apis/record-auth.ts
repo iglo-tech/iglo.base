@@ -4,6 +4,8 @@
 // (a missing one is a 404 before any other middleware) and checks the
 // settings rate limit rules.
 
+import { bindManagedOAuth } from "@/apis/oauth2-managed";
+import { oauthPolicies } from "@/oauth2/policy";
 import type { App } from "@/app/app";
 import type { RequestEvent } from "@/app/event-request";
 import { recordConfirmEmailChange } from "@/apis/record-auth-email-change-confirm";
@@ -33,7 +35,7 @@ import type { RouterGroup } from "@/server/group";
 //
 // options carries the test seams of the OAuth2 flow.
 export function bindRecordAuthApi(
-  _app: App,
+  app: App,
   rg: RouterGroup<RequestEvent>,
   options: RecordAuthOptions = {},
 ): void {
@@ -44,7 +46,16 @@ export function bindRecordAuthApi(
 
   const sub = rg.group("/collections/{collection}");
 
-  sub.GET("/auth-methods", recordAuthMethods).bind(collectionPathRateLimit("", "listAuthMethods"));
+  const policies = oauthPolicies(app);
+  if (policies.size) {
+    bindManagedOAuth(app, sub, policies);
+  }
+  const compatibility = new Set(
+    app.getenv("IGLO_OAUTH2_UPSTREAM_COMPAT").split(",").filter(Boolean),
+  );
+  sub
+    .GET("/auth-methods", (e) => recordAuthMethods(e, policies))
+    .bind(collectionPathRateLimit("", "listAuthMethods"));
 
   sub
     .POST("/auth-refresh", recordAuthRefresh)
@@ -55,7 +66,7 @@ export function bindRecordAuthApi(
     .bind(collectionPathRateLimit("", "authWithPassword", "auth"));
 
   sub
-    .POST("/auth-with-oauth2", (e) => recordAuthWithOAuth2(e, options))
+    .POST("/auth-with-oauth2", (e) => recordAuthWithOAuth2(e, options, policies, compatibility))
     .bind(collectionPathRateLimit("", "authWithOAuth2", "auth"));
 
   sub.POST("/request-otp", recordRequestOTP).bind(collectionPathRateLimit("", "requestOTP"));
