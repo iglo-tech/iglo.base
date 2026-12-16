@@ -4,7 +4,7 @@ import PocketBase from "@iglo.tech/iglo.base";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { rmSync } from "node:fs";
 import { OAuth2ProviderConfig } from "@/collections/collection-model-auth-options";
 import { JSONField } from "@/fields/json";
@@ -18,6 +18,7 @@ import { freePort, startServer, tempDir } from "@test/support/executable";
 import type { JsonObject } from "@test/support/json";
 
 const presets = { tier: "guest", status: "active", prepaidUsage: 0, prepaidLimit: 0 };
+const grantFields = ["grantSubject", "grantAddress"];
 const collectionId = "_pb_users_auth_";
 const path = "/api/collections/users";
 const cookie = (response: Response, kind: string) =>
@@ -38,7 +39,14 @@ interface Message {
   event: string;
   timestamp: number;
   appId: string;
-  data: { email: string; sub: string; presets?: JsonObject; recordId?: string };
+  data: {
+    collectionId: string;
+    provider: string;
+    email: string;
+    sub: string;
+    presets?: JsonObject;
+    recordId?: string;
+  };
 }
 
 class BrowserCookies {
@@ -68,15 +76,24 @@ async function fixture(
   const port = await freePort();
   const origin = "http://127.0.0.1:" + port;
   const secret = crypto.randomUUID();
+  // A fresh data directory represents a new installation. Keep this key
+  // separate from the rotatable wire secret for the life of its grant data.
+  const grantKey = randomBytes(32);
+  const digest = (...parts: Array<string>) =>
+    createHmac("sha256", grantKey).update(JSON.stringify(parts)).digest("hex");
   const sign = (raw: string) => createHmac("sha256", secret).update(raw).digest("hex");
   const calls: Array<Message> = [];
   const banned = new Set(["blocked@example.com"]);
-  const codes = new Map<string, { challenge: string; redirect: string; email: string }>();
-  const tokens = new Map<string, string>();
+  const codes = new Map<
+    string,
+    { challenge: string; redirect: string; email: string; sub: string }
+  >();
+  const tokens = new Map<string, { email: string; sub: string }>();
   const waiting = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   const stalled = Promise.withResolvers<Response>();
   let email = "new@gmail.com";
+  let subject = "id-" + email;
   const provider = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -93,7 +110,7 @@ async function fixture(
         ) {
           return new Response(null, { status: 400 });
         }
-        codes.set(code, { challenge, redirect, email });
+        codes.set(code, { challenge, redirect, email, sub: subject });
         return Response.redirect(
           redirect + "?code=" + code + "&state=" + url.searchParams.get("state"),
         );
@@ -114,18 +131,18 @@ async function fixture(
           return new Response(null, { status: 400 });
         }
         const token = "provider-" + crypto.randomUUID();
-        tokens.set("Bearer " + token, entry.email);
+        tokens.set("Bearer " + token, { email: entry.email, sub: entry.sub });
         return Response.json({ access_token: token });
       }
-      const address = tokens.get(req.headers.get("authorization") ?? "");
+      const identity = tokens.get(req.headers.get("authorization") ?? "");
       return Response.json({
-        sub: "id-" + address,
-        email: address,
-        email_verified: address !== "unverified@example.com",
+        ...identity,
+        email_verified: identity?.email !== "unverified@example.com",
         customClaims: { countryCode: "spoof" },
       });
     },
   });
+  const issuer = provider.url.origin;
   const receiver = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -143,6 +160,8 @@ async function fixture(
       const { id, event, data } = message;
       if (
         message.appId !== appId ||
+        data.collectionId !== collectionId ||
+        data.provider !== "oidc" ||
         !["oauth2.signup", "oauth2.login"].includes(event) ||
         !Number.isInteger(message.timestamp) ||
         Math.abs(Date.now() / 1000 - message.timestamp) > 60 ||
@@ -167,11 +186,20 @@ async function fixture(
         });
         const { items } = (await response.json()) as { items: Array<{ email: string }> };
         allow &&= !items.some((row) => canonical(row.email) === canonical(address));
-        changes = { prepaidLimit: 2500, customClaims: { countryCode: "unknown" } };
-        if (address === "missing@example.com") {
+        // Both unique indexes arbitrate the initial grant in the same commit
+        // as the account, even after its original email and link are gone.
+        if (allow) {
+          changes = {
+            prepaidLimit: 2500,
+            customClaims: { countryCode: "unknown" },
+            grantSubject: digest("subject", issuer, data.sub),
+            grantAddress: digest("address", canonical(address)),
+          };
+        }
+        if (changes && address === "missing@example.com") {
           delete changes["customClaims"];
         }
-        if (address === "override@example.com") {
+        if (changes && address === "override@example.com") {
           changes["verified"] = true;
         }
       }
@@ -212,6 +240,10 @@ async function fixture(
       new NumberField({ name: "prepaidLimit" }),
       new JSONField({ name: "customClaims" }),
     );
+    for (const name of grantFields) {
+      c.fields.add(new TextField({ name, hidden: true, pattern: "^[a-f0-9]{64}$" }));
+      c.addIndex("idx_users_" + name, true, name, name + " != ''");
+    }
   });
   const policy = {
     collectionId,
@@ -222,8 +254,8 @@ async function fixture(
     signup: true,
     linkVerifiedEmail: true,
     presets,
-    writable: ["prepaidLimit", "customClaims"],
-    requiredChanges: ["prepaidLimit", "customClaims"],
+    writable: ["prepaidLimit", "customClaims", ...grantFields],
+    requiredChanges: ["prepaidLimit", "customClaims", ...grantFields],
     endpoint: receiver.url.href,
     secretEnv: "POLICY_KEY",
     timeoutMs: 1000,
@@ -248,6 +280,7 @@ async function fixture(
     address: string,
     jar = new BrowserCookies(),
     headers: Record<string, string> = {},
+    sub = "id-" + address,
   ) {
     const start = await fetch(origin + path + "/oauth2/start", {
       method: "POST",
@@ -258,6 +291,7 @@ async function fixture(
     const { url } = (await start.json()) as { url: string };
     expect(url).not.toContain("mock-client-secret");
     email = address;
+    subject = sub;
     const consent = await fetch(url, { redirect: "manual" });
     const location = consent.headers.get("location") ?? "";
     const binding = cookie(start, "state");
@@ -626,3 +660,89 @@ test("activity logs omit code and state on rejected and rate-limited callbacks",
     });
   }
 }, 60_000);
+
+for (const appId of ["YCD", "Comments Tools"]) {
+  test(
+    appId + " retains grant history through owner unlink and trusted email change",
+    async () => {
+      const app = await fixture(appId);
+      try {
+        const original = "grant@gmail.com";
+        const changed = "changed@example.com";
+        const originalSub = "id-" + original;
+        const { record, token } = await app.session(await (await app.begin(original)).callback());
+        for (const field of grantFields) {
+          expect(record).not.toHaveProperty(field);
+        }
+        const id = String(record["id"]);
+        const history = () =>
+          queryRows(
+            app.dataDir,
+            "SELECT id,grantSubject,grantAddress FROM users WHERE grantSubject != '' OR grantAddress != ''",
+          );
+        const before = history();
+        expect(before).toEqual([
+          {
+            id,
+            grantSubject: expect.stringMatching(/^[a-f0-9]{64}$/),
+            grantAddress: expect.stringMatching(/^[a-f0-9]{64}$/),
+          },
+        ]);
+        const links = () =>
+          queryRows(app.dataDir, "SELECT id FROM _externalAuths WHERE recordRef=?", id);
+        const [link] = links() as Array<{ id: string }>;
+        expect(
+          (
+            await fetch(app.origin + "/api/collections/_externalAuths/records/" + link?.id, {
+              method: "DELETE",
+              headers: { Authorization: token },
+            })
+          ).status,
+        ).toBe(204);
+        expect(links()).toEqual([]);
+        const password = crypto.randomUUID();
+        const update = await fetch(app.origin + path + "/records/" + id, {
+          method: "PATCH",
+          headers: { Authorization: superuserToken, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: changed,
+            password,
+            passwordConfirm: password,
+            verified: true,
+            prepaidUsage: 1800,
+          }),
+        });
+        expect(update.status).toBe(200);
+        const allLinks = () => queryRows(app.dataDir, "SELECT id FROM _externalAuths ORDER BY id");
+        const remaining = allLinks();
+        for (const [address, sub] of [
+          [original, originalSub],
+          ["g.r.ant+second@googlemail.com", "different-subject"],
+          ["fresh@example.com", originalSub],
+        ] as const) {
+          const denied = await (await app.begin(address, undefined, undefined, sub)).callback();
+          expect(app.calls.at(-1)).toMatchObject({
+            event: "oauth2.signup",
+            data: { email: address, sub },
+          });
+          expect(denied.status, address).toBe(403);
+          expect(cookie(denied, "session")).toBe("");
+          expect(queryRows(app.dataDir, "SELECT id FROM users WHERE email=?", address)).toEqual([]);
+        }
+        expect(allLinks()).toEqual(remaining);
+        expect(history()).toEqual(before);
+        const login = await app.post("/auth-with-password", "", { identity: changed, password });
+        expect(login.status).toBe(200);
+        expect(await login.json()).toMatchObject({
+          record: { id, email: changed, prepaidLimit: 2500, prepaidUsage: 1800 },
+        });
+        const again = await app.session(await (await app.begin(changed)).callback());
+        expect(again.record).toMatchObject({ id, prepaidLimit: 2500, prepaidUsage: 1800 });
+        expect(history()).toEqual(before);
+      } finally {
+        await app.close();
+      }
+    },
+    60_000,
+  );
+}
