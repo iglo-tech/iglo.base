@@ -58,7 +58,7 @@ export async function runDifferential(scenario: Scenario): Promise<DifferentialR
         undefined,
         undefined,
         scenario.url.includes("/auth-with-oauth2")
-          ? { IGLO_OAUTH2_UPSTREAM_COMPAT: "_pb_users_auth_" }
+          ? { IGLO_OAUTH2_UPSTREAM_COMPAT: "_pb_users_auth_,v851q4r790rhknl" }
           : {},
       ),
     ]);

@@ -1,6 +1,8 @@
 import { combinedServer } from "@test/migration/combined";
 // Isolated integration fixtures. Only loopback endpoints and synthetic accounts.
 import PocketBase from "@iglo.tech/iglo.base";
+import { Database } from "bun:sqlite";
+import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { rmSync } from "node:fs";
@@ -9,7 +11,7 @@ import { JSONField } from "@/fields/json";
 import { NumberField } from "@/fields/number";
 import { TextField } from "@/fields/text";
 import { copyDataDir, fixtureDir } from "@test/scenarios/fixture";
-import { updateCollection } from "@test/scenarios/prepare";
+import { setRateLimits, updateCollection } from "@test/scenarios/prepare";
 import { queryRows } from "@test/scenarios/record-checks";
 import { superuserToken } from "@test/scenarios/record-crud";
 import { freePort, startServer, tempDir } from "@test/support/executable";
@@ -39,7 +41,28 @@ interface Message {
   data: { email: string; sub: string; presets?: JsonObject; recordId?: string };
 }
 
-async function fixture(appId: string, registration = false) {
+class BrowserCookies {
+  private values = new Map<string, string>();
+  header() {
+    return [...this.values.values()].join("; ");
+  }
+  accept(response: Response) {
+    for (const line of response.headers.getSetCookie()) {
+      const pair = line.split(";")[0] ?? "";
+      const name = pair.slice(0, pair.indexOf("="));
+      if (line.includes("Max-Age=0")) {
+        this.values.delete(name);
+      } else {
+        this.values.set(name, pair);
+      }
+    }
+  }
+}
+
+async function fixture(
+  appId: string,
+  options: { registration?: boolean; authRule?: string; limited?: boolean } = {},
+) {
   const dataDir = tempDir();
   copyDataDir(fixtureDir, dataDir);
   const port = await freePort();
@@ -50,6 +73,8 @@ async function fixture(appId: string, registration = false) {
   const banned = new Set(["blocked@example.com"]);
   const codes = new Map<string, { challenge: string; redirect: string; email: string }>();
   const tokens = new Map<string, string>();
+  const waiting = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
   const stalled = Promise.withResolvers<Response>();
   let email = "new@gmail.com";
   const provider = Bun.serve({
@@ -127,6 +152,10 @@ async function fixture(appId: string, registration = false) {
       }
       calls.push(message);
       const address = data.email;
+      if (address === "inflight@example.com") {
+        waiting.resolve();
+        await resume.promise;
+      }
       if (address === "timeout@example.com") {
         return stalled.promise;
       }
@@ -161,7 +190,8 @@ async function fixture(appId: string, registration = false) {
   updateCollection(dataDir, "users", (c) => {
     c.createRule = null;
     c.updateRule = null;
-    c.authRule = "email != 'rollback@example.com'";
+    c.deleteRule = null;
+    c.authRule = options.authRule ?? "email != 'rollback@example.com'";
     c.authAlert.enabled = false;
     c.mfa.enabled = false;
     c.oauth2.enabled = true;
@@ -198,8 +228,11 @@ async function fixture(appId: string, registration = false) {
     secretEnv: "POLICY_KEY",
     timeoutMs: 1000,
   };
+  if (options.limited) {
+    setRateLimits(dataDir, [{ label: "users:authWithOAuth2", duration: 60, maxRequests: 1 }]);
+  }
   const env = { IGLO_OAUTH2: JSON.stringify([policy]), POLICY_KEY: secret };
-  const delivery = registration
+  const delivery = options.registration
     ? await combinedServer(dataDir, port, env, collectionId)
     : undefined;
   const server =
@@ -211,8 +244,16 @@ async function fixture(appId: string, registration = false) {
       headers: { origin, cookie: binding, "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : null,
     });
-  async function begin(address: string) {
-    const start = await post("/oauth2/start");
+  async function begin(
+    address: string,
+    jar = new BrowserCookies(),
+    headers: Record<string, string> = {},
+  ) {
+    const start = await fetch(origin + path + "/oauth2/start", {
+      method: "POST",
+      headers: { origin, cookie: jar.header(), ...headers },
+    });
+    jar.accept(start);
     expect(start.status).toBe(200);
     const { url } = (await start.json()) as { url: string };
     expect(url).not.toContain("mock-client-secret");
@@ -223,8 +264,14 @@ async function fixture(appId: string, registration = false) {
     return {
       location,
       binding,
-      callback: (value = binding) =>
-        fetch(location, { redirect: "manual", headers: { cookie: value } }),
+      callback: async (value = jar.header(), extra: Record<string, string> = {}) => {
+        const response = await fetch(location, {
+          redirect: "manual",
+          headers: { cookie: value, ...extra },
+        });
+        jar.accept(response);
+        return response;
+      },
     };
   }
   async function session(callback: Response) {
@@ -249,12 +296,19 @@ async function fixture(appId: string, registration = false) {
     session,
     calls,
     banned,
-    async close() {
+    waiting: waiting.promise,
+    resume: resume.resolve,
+    async close(check?: (dataDir: string) => void) {
+      resume.resolve();
       stalled.resolve(new Response());
       await server.stop();
       await provider.stop(true);
       await receiver.stop(true);
-      rmSync(dataDir, { recursive: true, force: true });
+      try {
+        check?.(dataDir);
+      } finally {
+        rmSync(dataDir, { recursive: true, force: true });
+      }
     },
   };
 }
@@ -359,6 +413,27 @@ test("YCD and Comments Tools managed OAuth2 with locked records and independent 
     expect(rejected).toMatchObject({ status: 403 });
     expect(other.record["id"]).not.toBe(record["id"]);
     expect(ct.calls[0]?.appId).toBe("Comments Tools");
+    for (const [app, id, authToken] of [
+      [ycd, String(record["id"]), token],
+      [ct, other.record.id, other.token],
+    ] as const) {
+      const target = app.origin + path + "/records/" + id;
+      expect(
+        (
+          await fetch(target, {
+            method: "PATCH",
+            headers: { Authorization: superuserToken, "Content-Type": "application/json" },
+            body: JSON.stringify({ prepaidUsage: 1800 }),
+          })
+        ).status,
+      ).toBe(200);
+      expect(
+        (await fetch(target, { method: "DELETE", headers: { Authorization: authToken } })).status,
+      ).toBe(403);
+      const again = await app.session(await (await app.begin("new@gmail.com")).callback());
+      expect(again.record).toMatchObject({ id, prepaidLimit: 2500, prepaidUsage: 1800 });
+      expect(app.calls.filter((m) => m.event === "oauth2.signup")).toHaveLength(1);
+    }
     const links = () => queryRows(ycd.dataDir, "SELECT id FROM _externalAuths ORDER BY id");
     const before = links();
     for (const address of [
@@ -411,7 +486,7 @@ test("YCD and Comments Tools managed OAuth2 with locked records and independent 
 }, 120_000);
 
 test("managed OAuth commits YCD registration before session handoff and retries without a second effect", async () => {
-  const ycd = await fixture("YCD", true);
+  const ycd = await fixture("YCD", { registration: true });
   const ct = await fixture("Comments Tools");
   try {
     const delivery = ycd.delivery;
@@ -460,3 +535,89 @@ test("managed OAuth commits YCD registration before session handoff and retries 
     await Promise.all([ct.close(), ycd.close()]);
   }
 });
+test("managed OAuth uses the initiating POST for method and header rules, even before redemption", async () => {
+  const app = await fixture("rules", {
+    authRule:
+      "(@request.method = 'POST' && @request.context = 'oauth2' && @request.headers.x_tenant = 'allowed' && email != 'get@example.com') || (@request.method = 'GET' && email = 'get@example.com')",
+  });
+  try {
+    const before = queryRows(app.dataDir, "SELECT id FROM _externalAuths ORDER BY id");
+    for (const email of ["get@example.com", "header@example.com"]) {
+      const attempt = await app.begin(email);
+      const denied = await attempt.callback(attempt.binding, { "X-Tenant": "allowed" });
+      expect(denied.status).toBe(403);
+      expect(cookie(denied, "session")).toBe("");
+      expect(queryRows(app.dataDir, "SELECT id FROM users WHERE email=?", email)).toEqual([]);
+      expect(queryRows(app.dataDir, "SELECT id FROM _externalAuths ORDER BY id")).toEqual(before);
+    }
+    const attempt = await app.begin("post@example.com", new BrowserCookies(), {
+      "X-Tenant": "allowed",
+    });
+    const callback = await attempt.callback(attempt.binding, { "X-Tenant": "denied" });
+    expect(callback.status).toBe(303);
+    expect(
+      queryRows(app.dataDir, "SELECT prepaidLimit FROM users WHERE email='post@example.com'"),
+    ).toEqual([{ prepaidLimit: 2500 }]);
+    expect((await app.session(callback)).record["email"]).toBe("post@example.com");
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
+test("new starts revoke the previous handoff and cancel an outstanding callback", async () => {
+  const app = await fixture("restart");
+  const browser = new BrowserCookies();
+  try {
+    const email = "switch@example.com";
+    const allowed = await (await app.begin(email, browser)).callback();
+    expect(allowed.status).toBe(303);
+    const previous = cookie(allowed, "session");
+    expect(browser.header()).toBe(previous);
+    app.banned.add(email);
+    const retry = await app.begin(email, browser);
+    expect(browser.header()).not.toContain("iglo_session");
+    expect((await retry.callback()).status).toBe(403);
+    expect((await app.post("/oauth2/session", browser.header())).status).toBe(403);
+    expect((await app.post("/oauth2/session", previous)).status).toBe(403);
+    const late = (await app.begin("inflight@example.com", browser)).callback();
+    await app.waiting;
+    const replacement = await app.begin("replacement@example.com", browser);
+    app.resume();
+    const canceled = await late;
+    expect(canceled.status).toBe(403);
+    expect(cookie(canceled, "session")).toBe("");
+    expect(
+      queryRows(app.dataDir, "SELECT id FROM users WHERE email='inflight@example.com'"),
+    ).toEqual([]);
+    expect((await app.session(await replacement.callback())).record["email"]).toBe(
+      "replacement@example.com",
+    );
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
+test("activity logs omit code and state on rejected and rate-limited callbacks", async () => {
+  const app = await fixture("logs", { limited: true });
+  const route = path + "/oauth2/callback";
+  const url = app.origin + route + "?code=privateCode&state=privateState";
+  try {
+    for (const status of [403, 429]) {
+      expect((await fetch(url, { headers: { Referer: url } })).status).toBe(status);
+    }
+  } finally {
+    await app.close((dir) => {
+      const db = new Database(join(dir, "auxiliary.db"), { readonly: true });
+      try {
+        const rows = db
+          .query("SELECT message,CAST(data AS TEXT) AS data FROM _logs WHERE message LIKE ?")
+          .all("%" + route + "%");
+        expect(rows).toHaveLength(2);
+        expect(JSON.stringify(rows)).not.toContain("privateCode");
+        expect(JSON.stringify(rows)).not.toContain("privateState");
+      } finally {
+        db.close();
+      }
+    });
+  }
+}, 60_000);

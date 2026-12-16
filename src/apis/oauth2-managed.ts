@@ -1,7 +1,7 @@
 // iglo.base addition. One provider and one fixed browser origin per managed collection.
 import type { App } from "@/app/app";
 import { RequestEventKeyInfoContext, RequestInfoContextOAuth2 } from "@/app/event-request";
-import type { RequestEvent } from "@/app/event-request";
+import type { RequestEvent, RequestInfo } from "@/app/event-request";
 import { findAuthCollection } from "@/apis/record-auth";
 import { recordAuthResponseWithNewToken } from "@/apis/record-helpers";
 import type { Collection } from "@/collections/collection-model";
@@ -31,13 +31,17 @@ interface Identity {
   sub: string;
 }
 interface Flow {
+  state: string;
+  info: RequestInfo;
+  controller: AbortController;
   expires: number;
   collectionId: string;
   version: string;
-  binding: string;
   verifier: string;
 }
 interface Ticket extends Identity {
+  info: RequestInfo;
+  binding: string;
   expires: number;
   collectionId: string;
   version: string;
@@ -70,8 +74,13 @@ function providerFor(c: Collection, p: OAuthPolicy): BaseProvider {
 
 // A direct code exchange and authenticated UserInfo request. Never follow
 // redirects with credentials or accept a browser-supplied profile or JWT.
-async function exchange(provider: BaseProvider, code: string, verifier: string): Promise<Identity> {
-  const signal = AbortSignal.timeout(10_000);
+async function exchange(
+  provider: BaseProvider,
+  code: string,
+  verifier: string,
+  cancellation: AbortSignal,
+): Promise<Identity> {
+  const signal = AbortSignal.any([cancellation, AbortSignal.timeout(10_000)]);
   const token: unknown = JSON.parse(
     (
       await readJSONBytes(
@@ -207,6 +216,7 @@ async function authorize(
   p: OAuthPolicy,
   user: Identity,
   before: ReturnType<typeof resolveIdentity>,
+  flow: Flow,
 ): Promise<AuthRecord> {
   // A generic auth veto must precede provisioning. A new account has no ID yet.
   const hooks = e.app.databases.webhooks;
@@ -219,14 +229,15 @@ async function authorize(
   ) {
     throw new Error("Auth policy denied");
   }
-  const changes = await decide(p, e.app.clock, (key) => e.app.getenv(key), user, before.record?.id);
+  const changes = await decide(p, e.app, flow.controller.signal, user, before.record?.id);
   const candidate = before.record ?? provision(c, user, { ...p.presets, ...changes });
   if (!before.record) {
     await run(settlePasswordHashes(e.app, candidate));
   }
-  const info = await e.requestInfo();
-  if (info instanceof Error) {
-    throw info;
+  // No await between the final cancellation check and the synchronous commit.
+  flow.controller.signal.throwIfAborted();
+  if (flow.expires <= e.app.clock.now().getTime()) {
+    throw new Error("OAuth2 expired");
   }
   let result: AuthRecord | undefined;
   runInTransaction(e.app.databases, (databases) => {
@@ -258,7 +269,7 @@ async function authorize(
         hooks?.stageSignup(databases, account, rel.id);
       }
     }
-    if (!canAccessRecord(app, account, info, current.authRule)) {
+    if (!canAccessRecord(app, account, flow.info, current.authRule)) {
       throw new Error("Auth rule denied");
     }
     result = account;
@@ -313,9 +324,10 @@ export function bindManagedOAuth(
       }
     }
   }
-  const states = new Map<string, Flow>();
+  // Keep consumed flows addressable by browser binding until all async work finishes.
+  const flows = new Map<string, Flow>();
   const tickets = new Map<string, Ticket>();
-  const pending = new Set<string>();
+  const pending = new Map<string, Flow>();
   const bind = (step: "start" | "callback" | "session") => {
     const handler = async (e: RequestEvent) => {
       e.response.header.set("Cache-Control", "no-store");
@@ -342,28 +354,40 @@ export function bindManagedOAuth(
         const version = c.updated.toString();
         const provider = providerFor(c, p);
         if (step === "start") {
+          const info = await e.requestInfo();
+          if (info instanceof Error) {
+            return deny();
+          }
           const time = now();
-          for (const [id, flow] of states) {
-            if (flow.expires <= time) {
-              states.delete(id);
+          const previous = cookie(e, p, "state");
+          const handoff = cookie(e, p, "session", "");
+          for (const [id, flow] of flows) {
+            if (flow.expires <= time || (id === previous && flow.collectionId === c.id)) {
+              flow.controller.abort();
+              flows.delete(id);
             }
           }
           for (const [id, ticket] of tickets) {
-            if (ticket.expires <= time) {
+            if (
+              ticket.expires <= time ||
+              (ticket.collectionId === c.id && (id === handoff || ticket.binding === previous))
+            ) {
               tickets.delete(id);
             }
           }
-          if (states.size + tickets.size >= 4096) {
+          if (flows.size + tickets.size >= 4096) {
             return deny();
           }
           const state = randomString(48);
           const verifier = randomString(64);
           const binding = randomString(48);
-          states.set(state, {
+          flows.set(binding, {
+            state,
+            info,
+            controller: new AbortController(),
             collectionId: c.id,
             version,
             expires: time + 300_000,
-            binding,
             verifier,
           });
           cookie(e, p, "state", binding);
@@ -403,57 +427,67 @@ export function bindManagedOAuth(
             MFAMethodOAuth2,
             undefined,
             "approvedAtCallback",
+            ticket.info,
           );
         }
         const query = e.request.query();
-        // Keep authorization codes and untrusted callback parameters out of
-        // access rules and the activity log.
-        e.request.rawQuery = "";
         const state = query.get("state")?.[0] ?? "";
-        const flow = states.get(state);
+        const binding = cookie(e, p, "state");
+        const flow = flows.get(binding);
         if (
           !flow ||
           flow.collectionId !== c.id ||
           flow.version !== version ||
           flow.expires <= now() ||
-          flow.binding !== cookie(e, p, "state")
+          !state ||
+          flow.state !== state
         ) {
           return deny();
         }
-        states.delete(state);
-        cookie(e, p, "state", "");
-        const code = query.get("code")?.[0];
-        if (
-          !code ||
-          query.has("error") ||
-          query.get("state")?.length !== 1 ||
-          query.get("code")?.length !== 1
-        ) {
-          return deny();
-        }
-        const user = await exchange(provider, code, flow.verifier);
-        // Keep conflicting signup checks out of the same policy window.
-        const before = resolveIdentity(e.app, c, p, user);
-        const key = before.record ? c.id + ":" + user.sub : c.id;
-        if (pending.has(key)) {
-          return deny();
-        }
-        pending.add(key);
+        flow.state = "";
         try {
-          const account = await authorize(e, c, p, user, before);
-          const id = randomString(48);
-          tickets.set(id, {
-            ...user,
-            collectionId: c.id,
-            recordId: account.id,
-            tokenKey: account.tokenKey(),
-            version,
-            expires: now() + 60_000,
-          });
-          cookie(e, p, "session", id);
-          return e.redirect(303, new URL(p.returnPath, p.origin).href);
+          const code = query.get("code")?.[0];
+          if (
+            !code ||
+            query.has("error") ||
+            query.get("state")?.length !== 1 ||
+            query.get("code")?.length !== 1
+          ) {
+            return deny();
+          }
+          const user = await exchange(provider, code, flow.verifier, flow.controller.signal);
+          flow.controller.signal.throwIfAborted();
+          // Keep conflicting signup checks out of the same policy window.
+          const before = resolveIdentity(e.app, c, p, user);
+          const key = before.record ? c.id + ":" + user.sub : c.id;
+          if (pending.get(key)?.controller.signal.aborted === false) {
+            return deny();
+          }
+          pending.set(key, flow);
+          try {
+            const account = await authorize(e, c, p, user, before, flow);
+            flow.controller.signal.throwIfAborted();
+            const id = randomString(48);
+            tickets.set(id, {
+              binding,
+              info: flow.info,
+              ...user,
+              collectionId: c.id,
+              recordId: account.id,
+              tokenKey: account.tokenKey(),
+              version,
+              expires: now() + 60_000,
+            });
+            cookie(e, p, "state", "");
+            cookie(e, p, "session", id);
+            return e.redirect(303, new URL(p.returnPath, p.origin).href);
+          } finally {
+            if (pending.get(key) === flow) {
+              pending.delete(key);
+            }
+          }
         } finally {
-          pending.delete(key);
+          flows.delete(binding);
         }
       } catch {
         return deny();

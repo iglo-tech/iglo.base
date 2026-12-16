@@ -5,8 +5,7 @@
 //   - "jwksURL": url to the keys to validate the id_token signature
 //   - "issuers": list of valid issuers for the iss claim
 //
-// PB_ID_TOKEN_LEEWAY is read when a token is parsed; upstream reads it once
-// at startup and the value cannot change in between.
+// PB_ID_TOKEN_LEEWAY comes from the current app.
 
 import { AuthUser, BaseProvider } from "@/oauth2/base-provider";
 import { validateTokenSignature } from "@/oauth2/jwk";
@@ -31,8 +30,7 @@ const defaultIdTokenLeewaySeconds = 300;
 const encoder = new TextEncoder();
 
 // idTokenLeeway (oidc.go): the leeway of the id_token's timestamp claims, in seconds
-export function idTokenLeewaySeconds(): number {
-  const leeway = process.env["PB_ID_TOKEN_LEEWAY"] ?? "";
+export function idTokenLeewaySeconds(leeway: string): number {
   return /^[+-]?[0-9]+$/.test(leeway) ? Number(leeway) : defaultIdTokenLeewaySeconds;
 }
 
@@ -127,7 +125,7 @@ export class OIDC extends BaseProvider {
     // validate common claims
     validateClaims(claims, this.clock, {
       verifyIat: true,
-      leewaySeconds: idTokenLeewaySeconds(),
+      leewaySeconds: idTokenLeewaySeconds(this.idTokenLeeway),
       audience: this.clientId,
       parserPrefix: false,
     });

@@ -93,6 +93,7 @@ export async function recordAuthResponseWithNewToken(
   authMethod: string,
   meta: unknown,
   authPolicy: "check" | "approvedAtCallback" = "check",
+  authInfo?: RequestInfo,
 ): Promise<HandlerResult> {
   let token: string;
   try {
@@ -101,7 +102,7 @@ export async function recordAuthResponseWithNewToken(
     return e.internalServerError("Failed to create auth token.", error);
   }
 
-  return recordAuthResponse(e, authRecord, token, authMethod, meta, authPolicy);
+  return recordAuthResponse(e, authRecord, token, authMethod, meta, authPolicy, authInfo);
 }
 
 // recordAuthResponse; meta is omitted from the body when undefined (Go's
@@ -113,6 +114,7 @@ export async function recordAuthResponse(
   authMethod: string,
   meta: unknown,
   authPolicy: "check" | "approvedAtCallback" = "check",
+  authInfo?: RequestInfo,
 ): Promise<HandlerResult> {
   if (authRecord.isSuperuser()) {
     const allowedIPs = e.app.settings.SuperuserIPs ?? [];
@@ -121,7 +123,7 @@ export async function recordAuthResponse(
     }
   }
 
-  const originalRequestInfo = await e.requestInfo();
+  const originalRequestInfo = authInfo ?? (await e.requestInfo());
   if (originalRequestInfo instanceof Error) {
     return originalRequestInfo;
   }
@@ -163,7 +165,7 @@ export async function recordAuthResponse(
 
   // MFA
   // ---
-  const [mfaId, mfaErr] = await checkMFA(e, authRecord, authMethod);
+  const [mfaId, mfaErr] = await checkMFA(e, authRecord, authMethod, originalRequestInfo);
   if (mfaErr) {
     return mfaErr;
   }
@@ -245,15 +247,14 @@ class RecordAuthResult implements JSONMarshaler {
 
 // wantsMFA checks whether to enable MFA for the specified auth record based on its MFA rule
 // (note: throws in case of an error, which checkMFA treats as a failure).
-async function wantsMFA(e: RequestEvent, record: Record): Promise<boolean> {
+async function wantsMFA(
+  e: RequestEvent,
+  record: Record,
+  requestInfo: RequestInfo,
+): Promise<boolean> {
   const rule = record.collection().mfa.rule;
   if (rule === "") {
     return true;
-  }
-
-  const requestInfo = await e.requestInfo();
-  if (requestInfo instanceof Error) {
-    throw requestInfo;
   }
 
   const query = recordQuery(e.app, record.collection())
@@ -291,6 +292,7 @@ async function checkMFA(
   e: RequestEvent,
   authRecord: Record,
   currentAuthMethod: string,
+  requestInfo: RequestInfo,
 ): Promise<[string, Error | undefined]> {
   if (!authRecord.collection().mfa.enabled || currentAuthMethod === "") {
     return ["", undefined];
@@ -298,7 +300,7 @@ async function checkMFA(
 
   let ok: boolean;
   try {
-    ok = await wantsMFA(e, authRecord);
+    ok = await wantsMFA(e, authRecord, requestInfo);
   } catch (error) {
     return [
       "",

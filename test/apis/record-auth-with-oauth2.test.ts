@@ -102,11 +102,16 @@ async function signIn(
   upstream = true,
 ): Promise<{ status: number; json: JsonObject }> {
   const res = await serveTest(
-    newRouter(app, {
-      recordAuth: upstream
-        ? { ...recordAuth, upstreamOAuth2: new Set(["_pb_users_auth_"]) }
-        : recordAuth,
-    }).buildMux(),
+    newRouter(
+      upstream
+        ? {
+            ...app,
+            getenv: (name) =>
+              name === "IGLO_OAUTH2_UPSTREAM_COMPAT" ? "_pb_users_auth_" : app.getenv(name),
+          }
+        : app,
+      { recordAuth },
+    ).buildMux(),
     {
       method: "POST",
       target: "/api/collections/users/auth-with-oauth2",
@@ -467,6 +472,8 @@ test("the Apple name from the redirect reaches the auth response", async () => {
 
 test("default OAuth2 rejects client signup data and leaves unverified accounts alone", async () => {
   useProvider("oidc");
+  const candidate = oauth2User();
+  candidate.rawUser = { sub: candidate.id, email: candidate.email, email_verified: true };
   const attempts: Array<JsonObject> = [
     { email: "other@example.com" },
     { name: "override" },
@@ -475,18 +482,78 @@ test("default OAuth2 rejects client signup data and leaves unverified accounts a
     { customClaims: { admin: true } },
   ];
   for (const createData of attempts) {
-    const response = await signIn(options(oauth2User()), { provider: "oidc", createData }, false);
+    const response = await signIn(options(candidate), { provider: "oidc", createData }, false);
     expect(response.status).toBe(403);
   }
   const unverified = new AuthUser({ id: "unverified", email: "test@example.com" });
+  unverified.rawUser = { sub: unverified.id, email: unverified.email, email_verified: true };
   const before = findAuthRecordByEmail(app, "users", unverified.email);
   expect((await signIn(options(unverified), { provider: "oidc" }, false)).status).toBe(403);
   expect(findAuthRecordByEmail(app, "users", unverified.email).tokenKey()).toBe(before.tokenKey());
   const verified = new AuthUser({ id: "verified", email: "test2@example.com" });
+  for (const claim of [false, "true", 1, null]) {
+    verified.rawUser = { sub: verified.id, email: verified.email, email_verified: claim };
+    expect((await signIn(options(verified), { provider: "oidc" }, false)).status).toBe(403);
+  }
+  verified.rawUser = { sub: verified.id, email: verified.email, email_verified: true };
   expect(
     (await signIn(options(verified), { provider: "oidc", createData: { name: "ignored" } }, false))
       .status,
   ).toBe(200);
+  const linked = new AuthUser({
+    id: verified.id,
+    email: "attacker@example.com",
+    rawUser: { email_verified: false },
+  });
+  const existing = await signIn(options(linked), { provider: "oidc" }, false);
+  expect(existing.status).toBe(200);
+  expect(existing.json["record"]).toMatchObject({ email: verified.email });
+});
+
+test("unmanaged profile email cannot link or create without ownership proof", async () => {
+  useProvider("facebook");
+  for (const email of ["test2@example.com", "new@example.com"]) {
+    const user = new AuthUser({ id: "profile-only", email, rawUser: { email } });
+    expect((await signIn(options(user), { provider: "facebook" }, false)).status).toBe(403);
+  }
+});
+
+test("two routers in one process read their own OAuth configuration and secrets", async () => {
+  useProvider("google");
+  const instance = app;
+  const browser = (origin: string) => {
+    const policy = {
+      collectionId: "_pb_users_auth_",
+      provider: "google",
+      appId: origin,
+      origin,
+      returnPath: "/",
+      signup: false,
+      presets: {},
+      writable: [],
+      endpoint: origin + "/policy",
+      secretEnv: "APP_KEY",
+    };
+    const env = new Map([
+      ["IGLO_OAUTH2", JSON.stringify([policy])],
+      ["APP_KEY", crypto.randomUUID()],
+    ]);
+    const mux = newRouter({ ...instance, getenv: (name) => env.get(name) || "" }).buildMux();
+    return (from: string) =>
+      serveTest(mux, {
+        method: "POST",
+        target: "/api/collections/users/oauth2/start",
+        headers: { origin: from },
+      });
+  };
+  const a = "https://first.example";
+  const b = "https://second.example";
+  const first = browser(a);
+  const second = browser(b);
+  expect((await first(a)).status).toBe(200);
+  expect((await second(b)).status).toBe(200);
+  expect((await first(b)).status).toBe(403);
+  expect((await second(a)).status).toBe(403);
 });
 
 test("only the configured brand emits the committed OAuth registration, once", async () => {
