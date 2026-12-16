@@ -30,6 +30,7 @@ Do not add hooks, plugins, event buses for user code, an embedded JavaScript VM,
 - `bun:sqlite` as the only database. No other database, Redis or external queue.
 - Upstream's S3 client ported on `fetch` for S3 storage and backups (`Bun.S3Client` cannot return the raw error bodies the API shows), `Bun.password` for bcrypt, Web Crypto for JWT and AES-GCM.
 - The admin dashboard is upstream's `ui/` (vanilla JS, Shablon, Vite), vendored with a small patch set (`docs/design/08-admin-ui.md`).
+- Native executable builds and executable tests use `scripts/compile.ts` with `--compile --aot --aot-allow-code-from-disk` for dynamic migrations. Keep all four worker entry points explicit. Stable Bun 1.4.5 runs the scripts and SDK build. It lacks AOT, so install optional dependencies and pin both glibc Linux `@oven/bun-linux-*` packages together in package.json and bun.lock (experimental canary, currently 1.4.5-canary.20261215.1). Build on the target architecture. `IGLO_TARGET` checks the host and cross-compilation fails. Verify version, health, workers and migrations after compiler upgrades. See `docs/perf/aot.md`.
 - One compiled executable per platform (linux-x64, linux-arm64; D24, D35) is the release artifact. The official Docker image (`Dockerfile`, `.github/workflows/docker.yml`, D33; linux/amd64 and linux/arm64) only wraps those executables; it never builds from source. Do not add compose files, other registries or other distribution paths.
 - The JavaScript SDK in `sdk/` (a Bun workspace; D36) is a second published artifact: the npm package `@iglo.tech/iglo.base`, a copy of the PocketBase JS SDK v0.29.0 that keeps the `pocketbase` package's API and ships ES modules only (no `./cjs`, `./umd` or script-tag build). It is built with `Bun.build` and `tsc` into `sdk/dist/`, uses no Bun-only APIs and no runtime dependencies, and has its own `@sdk/*` alias (the root's `@/*` maps to `src/`). Strict types, no `any` in `sdk/src` except the aliases in `sdk/src/tools/loose.ts`. Changes keep behavior identical to the upstream SDK unless a task says otherwise. The npm package is the only other distribution path allowed.
 
@@ -81,7 +82,7 @@ bun run format:check            # oxfmt --check (bun run format writes)
 bun run typecheck               # tsc --noEmit
 scripts/verify --with-reference # everything below that a PR needs, fast (see above)
 bun run test                    # bun test --parallel (scripts/test.ts); builds the executable and tests it
-bun run build                   # scripts/build.ts: dashboard pack, then bun build --compile of src/main.ts and the workers into dist/iglo-base (IGLO_VERSION sets the version)
+bun run build                   # scripts/build.ts: dashboard pack, then bun build --compile --aot of src/main.ts and the workers into dist/iglo-base (IGLO_VERSION sets the version)
 bun run upstream:prepare        # pinned reference tools into .upstream/ (network; verified by SHA-256)
 bun run sdk:build               # sdk/scripts/build.ts: tsc + Bun.build of sdk/ into sdk/dist/ (ESM bundle and declarations)
 bun run sdk:check-package       # npm pack, install into a temporary project, import with Node and Bun, bun build, tsc consumer checks

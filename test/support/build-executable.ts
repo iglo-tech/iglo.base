@@ -16,6 +16,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { compileCommand } from "@scripts/compile";
 import { withFileLock } from "@scripts/file-lock";
 
 const repoRoot = resolve(import.meta.dir, "../..");
@@ -30,24 +31,11 @@ export async function compile(outfile: string): Promise<void> {
   if ((await ui.exited) !== 0) {
     throw new Error(`dashboard build failed:\n${await new Response(ui.stderr).text()}`);
   }
-  const proc = Bun.spawn(
-    [
-      process.execPath,
-      "build",
-      "--compile",
-      // the same flags as scripts/build.ts
-      "--bytecode",
-      "--format=esm",
-      "src/main.ts",
-      "src/db/read-worker.ts",
-      "src/files/thumb-worker.ts",
-      "src/backups/backup-worker.ts",
-      "src/logs/log-worker.ts",
-      "--outfile",
-      outfile,
-    ],
-    { cwd: repoRoot, stdout: "pipe", stderr: "pipe" },
-  );
+  const proc = Bun.spawn(compileCommand(outfile), {
+    cwd: repoRoot,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   if ((await proc.exited) !== 0) {
     throw new Error(
       `build failed:\n${await new Response(proc.stderr).text()}${await new Response(proc.stdout).text()}`,

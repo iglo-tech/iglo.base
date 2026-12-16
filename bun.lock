@@ -18,6 +18,10 @@
         "tsrs": "0.25.0-ts7.1.0-beta",
         "typescript": "7.0.2",
       },
+      "optionalDependencies": {
+        "@oven/bun-linux-aarch64": "1.4.5-canary.20261215.1",
+        "@oven/bun-linux-x64": "1.4.5-canary.20261215.1",
+      },
     },
     "sdk": {
       "name": "@iglo.tech/iglo.base",
@@ -66,6 +70,10 @@
     "@nkzw/eslint-plugin": ["@nkzw/eslint-plugin@2.0.0", "", { "peerDependencies": { "eslint": ">= 9" } }, "sha512-IoU8kOqHfnf7se2dGxMD/7RPm6WVjzjOjWSo7FulRx3lJzuZvXioSkT5Nd82l66DH3Pl2whw74lPT1di3KMwFA=="],
 
     "@nkzw/oxlint-config": ["@nkzw/oxlint-config@3.0.0", "", { "dependencies": { "@nkzw/eslint-plugin": "^2.0.0", "eslint-plugin-no-only-tests": "^3.4.0", "eslint-plugin-perfectionist": "^5.14.0" }, "peerDependencies": { "oxlint": ">=1.94.0", "tsrs": ">=0.25.0-ts7.1.0-beta" } }, "sha512-eBLEwZp7Q0HMPr5ixSBH+Brv4+ZFUJkjSnrpBJNHjBzusi4uau91VWVlzFUePascXWAmv2LVR3emwE8666oViw=="],
+
+    "@oven/bun-linux-aarch64": ["@oven/bun-linux-aarch64@1.4.5-canary.20261215.1", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-RxdqGfAaWHqT0pS5eyEUSieHEHu4Rx0LEwL9IiQwykysdYFC4pB0Pnkrvdq0+C39qwb2SkACNpN2IJxEhPtoxQ=="],
+
+    "@oven/bun-linux-x64": ["@oven/bun-linux-x64@1.4.5-canary.20261215.1", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-x6bOszFoDNLRR4pzTTLWOIVwZdjKsrWbgT9Be0ZDY6IEktDAmykkowAWojVMc5kbFHEqvEJLhWfsgcqnPe1+nQ=="],
 
     "@oxfmt/binding-android-arm-eabi": ["@oxfmt/binding-android-arm-eabi@0.83.0", "", { "os": "android", "cpu": "arm" }, "sha512-4VohJpL1r/O4fGE1jMOQvyDIAw59BTcQP/Y2k4McA+3TuI0xLX8osXPm5q18+B6KrMJ7xhPWiVgcYKQbkCBfPA=="],
 
