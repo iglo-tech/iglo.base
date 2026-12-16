@@ -73,11 +73,31 @@ Identity and collection version are checked again inside the write transaction. 
 
 Ordinary OAuth2 still follows the collection's create rule. By default new signups with nonempty `createData` and attempts to authenticate an unverified local account are refused. New links and signups also require a verified provider email. Google and OIDC require a matching subject, email and boolean verification claim. Apple also supports the string `"true"`. GitHub, Gitea, Bitbucket, Discord, GitLab, Kakao, LiveChat, Patreon and Monday use their adapter's verification check. Other profile addresses cannot establish ownership. Existing subject links to verified accounts still work without copying an unverified email. Existing verified logins ignore signup data. For an audited transition only, `IGLO_OAUTH2_UPSTREAM_COMPAT` accepts comma-separated collection IDs and restores PocketBase's client signup data and unverified-account reset behavior for those unmanaged collections. That includes identity overrides. Never enable it for untrusted clients. Managed collections always refuse the legacy exchange across HTTP, popup, code, SSR and deprecated SDK overloads. Their auth-methods response omits legacy provider discovery.
 
-For YCD and Comments Tools, migrate each app independently.
+### One-time allowance history
 
-1. Inventory paid and pending legacy accounts and links. Reconcile incomplete accounts, grants and aliases before turning off the `untiered-accounts.ts` sweep. Keep an audit of grants already applied.
+For YCD and Comments Tools, migrate each app independently. A user can unlink OAuth and confirm a new address even with locked record updates. Current addresses and external links alone cannot identify previous grants.
+
+Add two optional hidden text fields to the application's `users` collection through its collection schema. Use the pattern `^[a-f0-9]{64}$` for nonempty values and an empty default for accounts without a grant. Declare these partial unique indexes in that same schema. Leave PocketBase system collections unchanged.
+
+```sql
+CREATE UNIQUE INDEX idx_users_grantSubject ON users (grantSubject) WHERE grantSubject != '';
+CREATE UNIQUE INDEX idx_users_grantAddress ON users (grantAddress) WHERE grantAddress != '';
+```
+
+Set both `writable` and `requiredChanges` in the example policy to `["prepaidLimit","customClaims","grantSubject","grantAddress"]`. For an approved signup only, include both digests in the signed changes with the allowance and claims. The receiver computes lowercase hex HMAC-SHA256 over the UTF-8 bytes of each compact JSON array using a separate stable random 32-byte grant key per app.
+
+- `grantSubject` uses `JSON.stringify(["subject", issuer, sub])`. Keep the exact case-sensitive subject. Bind the signed app ID, collection ID and provider to the configured issuer and fixed application origin. Pin the full issuer identifier including any tenant path independently of browser headers and callback URLs.
+- `grantAddress` uses `JSON.stringify(["address", canonicalEmail])`. Lowercase the verified address. For gmail.com and googlemail.com only, discard the first plus and its suffix in the local part, remove dots there and use gmail.com.
+
+Keep the grant key in the receiver's secret store, separate from the signing secret. Back it up securely and restore it with the matching history. Rotation of the signing secret must leave these digests stable. Stop signup if the grant key is missing or changes. Reconcile and reindex history before changing keys, canonicalization, issuer or subject namespace. Never derive the issuer from a new application origin.
+
+The indexes reject either duplicate in the same commit as the allowance and link. Keep both values immutable through login, unlink, password resets and email changes. Hidden fields alone do not restrict writes. Audit privileged writers and lock owner deletion. For deletion, multiple grants per account or multiple historical identities, retain a separate durable application ledger covering every grant before allowing those operations.
+
+### Cutover
+
+1. Inventory paid and pending legacy accounts and links. Reconcile incomplete accounts, grants and aliases before turning off the `untiered-accounts.ts` sweep. Keep an audit of grants already applied. Pause signup and backfill both digests from original verified grant addresses and issuer/subject evidence, including spent and upgraded accounts. Preserve balances. Resolve duplicates before enabling the indexes, verify coverage against the audit and test both uniqueness constraints. Where original evidence is missing, keep the old deduplication and sweep in place and withhold new grants until reconciled.
 2. Move the banned and disposable address checks and Gmail dot, plus and googlemail alias checks to the app's signed receiver. Check all relevant existing addresses. Resolve country from trusted app data with `unknown` fallback. Return the initial 2500 allowance and claims only on signup. Keep email/password flows and `account-email.ts` domain checks.
 3. Lock create, update and delete (all three rules null), remove the pinned OAuth `createRule`, configure the provider callback and policy, and switch `Google.astro` to the SDK methods above. Remove browser `createData` and `oauthCreateData`. Verify paid balances, bans and password login before cutover.
-4. Confirm owners cannot delete and recreate accounts to collect another grant. The allowance history lives on the retained account. If deletion is required, enforce durable per-identity grant uniqueness outside that record before removing deduplication. Retire the OAuth setup and compensating delete paths in `/api/v2/auth` and the setup deduplication in `oauth-account.ts`. Preserve unrelated password routes. No second setup call or sweep is needed for new signups.
+4. Confirm owner deletion fails and both identifiers independently block a second grant after unlink and email change. Verify password login and spent allowance retention. Only after these checks and backfill should the sweep stop. Retire the OAuth setup and compensating delete paths in `/api/v2/auth` and the setup deduplication in `oauth-account.ts`. Preserve unrelated password routes. No second setup call or sweep is needed for new signups.
 
 Run `bun run sdk:build` then `bun test test/apis/oauth2-managed.test.ts`. The two isolated server fixtures use synthetic data, mock OIDC, separate signed HTTP receivers and no mail. The receiver's single-page lookup covers only the small fixture. Use a scoped, exhaustive lookup in a real receiver.
