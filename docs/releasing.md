@@ -18,7 +18,7 @@ iglo.base ships one compiled executable per platform: linux-x64 and linux-arm64 
 - `iglo.schema.json`, the JSON Schema of the schema file (D40), the same file as `schema/iglo.schema.json` in the tagged commit. A schema file names it in its `$schema` line.
 - `SHA256SUMS`, with the SHA-256 checksum of both archives and of `iglo.schema.json`.
 
-`IGLO_TARGET=bun-linux-arm64 bun run build` cross-compiles a linux-arm64 executable on any host; `bun-linux-x64` and `bun-linux-arm64` are the only targets `scripts/build.ts` accepts (D35).
+Build on glibc Linux for the target architecture. Optional `IGLO_TARGET=bun-linux-x64` or `IGLO_TARGET=bun-linux-arm64` checks the host. Bun AOT cannot cross-compile. Both release runners use the same `bun run build` as local builds. Stable Bun runs the scripts. The frozen lockfile selects the native experimental AOT compiler from the two pinned `@oven/bun-linux-*` packages. Install with optional dependencies enabled. The Docker workflow consumes those same binaries unchanged.
 
 The executables are not signed or notarized.
 
