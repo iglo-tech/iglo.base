@@ -38,7 +38,7 @@ export function registrationReceiver(
       }
       if (
         !object(payload) ||
-        payload.appId !== "ycd" ||
+        payload.appId !== "YCD" ||
         payload.event !== "onRecordAfterCreateSuccess" ||
         typeof payload.timestamp !== "number" ||
         !Number.isSafeInteger(payload.timestamp) ||

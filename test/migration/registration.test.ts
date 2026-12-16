@@ -20,7 +20,7 @@ test("YCD registration survives a lost acknowledgement, restart and late redeliv
   const event = {
     id: "first",
     timestamp: time,
-    appId: "ycd",
+    appId: "YCD",
     event: "onRecordAfterCreateSuccess",
     data: { collectionId: "accounts", recordId: "paid" },
   };
