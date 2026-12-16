@@ -1,6 +1,7 @@
 // The generated external-auth row ID is a commit witness for managed signup.
 // It is created in the account transaction and never sent to the receiver.
 import type { Database } from "bun:sqlite";
+import { findRecordById } from "@/records/record-query";
 import type { RecordsApp } from "@/records/record-query";
 import { findFirstExternalAuthByExpr } from "@/records/external-auth-query";
 import { HashExp } from "@/db/dbx/expression";
@@ -68,6 +69,25 @@ export class SignupIntents {
       } catch (error) {
         if (!isNoRows(error)) {
           throw error;
+        }
+      }
+      // The owner can unlink while a failed promotion awaits restart.
+      // An account alone cannot prove this exact transaction committed.
+      if (!committed) {
+        try {
+          findRecordById(app, item.collectionId, item.recordId);
+          this.db.transaction(() => {
+            this.db.run(
+              "INSERT INTO pending(id,event,data,created) SELECT id,event,data,? FROM signup_intents WHERE id=?",
+              [now, item.id],
+            );
+            this.db.run("DELETE FROM signup_intents WHERE id=?", [item.id]);
+          })();
+          continue;
+        } catch (error) {
+          if (!isNoRows(error)) {
+            throw error;
+          }
         }
       }
       this.finish(item.id, committed, now);

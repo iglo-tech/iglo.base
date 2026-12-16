@@ -16,7 +16,7 @@ SDK releases are automatic: a version bump of `sdk/package.json` merged to `main
 
 ## Active
 
-- Managed OAuth and signed webhooks are under review in [#121](https://github.com/iglo-tech/iglo.base/pull/121) and [#122](https://github.com/iglo-tech/iglo.base/pull/122). See the [combined migration and recovery checks](oauth-migration-cutover.md).
+- Managed OAuth and signed webhooks merged in [#121](https://github.com/iglo-tech/iglo.base/pull/121) and [#122](https://github.com/iglo-tech/iglo.base/pull/122). See the [combined migration and recovery checks](oauth-migration-cutover.md).
 
 | ID | Stage | Branch / PR | Council round | Notes |
 |---|---|---|---|---|

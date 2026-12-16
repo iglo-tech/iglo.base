@@ -601,6 +601,59 @@ test("managed OAuth commits YCD registration before session handoff and retries 
   }
 }, 120_000);
 
+test("owner unlink after failed promotion keeps the original event for reconciliation", async () => {
+  const app = await fixture("YCD", { registration: true });
+  try {
+    const delivery = app.delivery;
+    if (!delivery) {
+      throw new Error("Missing delivery");
+    }
+    const restore = delivery.failPromotion();
+    const { record, token } = await app.session(
+      await (await app.begin("new@gmail.com")).callback(),
+    );
+    const eventId = restore();
+    if (!eventId) {
+      throw new Error("Missing signup intent");
+    }
+    const [link] = queryRows(
+      app.dataDir,
+      "SELECT id FROM _externalAuths WHERE recordRef=?",
+      String(record["id"]),
+    ) as Array<{ id: string }>;
+    const unlink = await fetch(app.origin + "/api/collections/_externalAuths/records/" + link?.id, {
+      method: "DELETE",
+      headers: { Authorization: token },
+    });
+    expect(unlink.status).toBe(204);
+    await delivery.recover();
+    expect(delivery.attempts).toEqual([]);
+    const command = (...args: Array<string>) => {
+      const result = Bun.spawnSync([
+        process.execPath,
+        "scripts/webhooks.ts",
+        delivery.directory,
+        ...args,
+      ]);
+      expect(result.exitCode).toBe(0);
+      return result.stdout.toString();
+    };
+    const status = JSON.parse(command("status")) as {
+      uncertain: Array<{ id: string; recordId: string }>;
+    };
+    expect(status.uncertain).toMatchObject([{ id: eventId, recordId: record["id"] }]);
+    await delivery.recover(() => {
+      command("confirm", eventId);
+    });
+    expect(delivery.registrations()).toEqual([{ eventId, recordId: record["id"] }]);
+    await delivery.recover();
+    expect(delivery.attempts).toEqual([eventId, eventId]);
+    expect(delivery.registrations()).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
 test("a stalled signup policy leaves no account, link or handoff", async () => {
   const app = await fixture("YCD", { timeoutMs: 1000 });
   try {

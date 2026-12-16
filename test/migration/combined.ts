@@ -1,5 +1,6 @@
 // Exercise the real HTTP adapter and queue. Replace only the pinned public
 // TLS connection with a loopback POST so the fixture never reaches the Internet.
+import { Database } from "bun:sqlite";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { newRouter } from "@/apis/base";
@@ -122,12 +123,30 @@ export async function combinedServer(
     veto(event: string) {
       veto = event;
     },
+    directory,
+    failPromotion() {
+      const db = new Database(join(directory, "queue.db"));
+      db.exec(
+        "CREATE TRIGGER interrupt BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT,'promotion unavailable'); END",
+      );
+      db.close();
+      return () => {
+        const queue = new Database(join(directory, "queue.db"));
+        try {
+          queue.exec("DROP TRIGGER interrupt");
+          return queue.query<{ id: string }, []>("SELECT id FROM signup_intents").get()?.id;
+        } finally {
+          queue.close();
+        }
+      };
+    },
     attempts,
     projections,
     registrations: inbox.registrations,
     drain: () => hooks.drain(),
-    async recover() {
+    async recover(offline?: () => void) {
       await hooks.close();
+      offline?.();
       time += 86_400_000;
       hooks = open();
       await hooks.drain();
