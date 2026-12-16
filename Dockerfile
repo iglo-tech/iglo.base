@@ -12,7 +12,7 @@ FROM gcr.io/distroless/base-debian13:nonroot@sha256:9039a88709bcc2bacf5a2faac331
 
 ARG VERSION=unknown
 LABEL org.opencontainers.image.title="iglo.base" \
-      org.opencontainers.image.description="iglo.base: a Bun and TypeScript port of PocketBase v0.41.0. Not an official PocketBase image." \
+      org.opencontainers.image.description="iglo.base: a Bun and TypeScript port of PocketBase v0.42.3. Not an official PocketBase image." \
       org.opencontainers.image.source="https://github.com/iglo-tech/iglo.base" \
       org.opencontainers.image.url="https://github.com/iglo-tech/iglo.base" \
       org.opencontainers.image.licenses="MIT" \
