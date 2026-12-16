@@ -371,6 +371,34 @@ test("unvalidated record IDs never enter attempted or failed events", async () =
   }
 });
 
+test("rejected primary key changes never identify another record as the update target", async () => {
+  const target = "llvuca81nly1qls";
+  const replacement = "achvryl401bhse3";
+  const attempts = [
+    "onRecordUpdateRequest",
+    "onRecordUpdate",
+    "onModelUpdate",
+    "onRecordAfterUpdateError",
+    "onModelAfterUpdateError",
+  ];
+  const hooks = open({
+    notify: [...attempts, "onRecordAfterUpdateSuccess", "onModelAfterUpdateSuccess"],
+  });
+  const response = await serveTest(newRouter(app).buildMux(), {
+    method: "PATCH",
+    target: "/api/collections/demo2/records/" + target,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: replacement }),
+  });
+  expect(response.status).toBe(400);
+  await hooks.drain();
+  expect(received.map((m) => m.event).sort()).toEqual(attempts.sort());
+  for (const message of received) {
+    expect(message.data.recordId).toBe(target);
+  }
+  expect(JSON.stringify(received)).not.toContain(replacement);
+});
+
 test("custom record IDs survive unrelated subscriptions, matching policies and delivery", async () => {
   const c = newBaseCollection("custom_ids");
   c.viewRule = "";
