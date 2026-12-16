@@ -102,6 +102,7 @@ export function saveCollectionNoValidate(app: CollectionsApp, collection: Collec
 // app.Delete(collection): deletes the collection with its view or records
 // table.
 export function deleteCollection(app: CollectionsApp, collection: Collection): void {
+  app.databases.webhooks?.model(app.databases, collection, "Delete");
   try {
     const pk = toString(collection.lastSavedPK());
     if (pk === "") {
@@ -112,14 +113,17 @@ export function deleteCollection(app: CollectionsApp, collection: Collection): v
 
     onCollectionDeleteExecute(app, collection, (txApp) => {
       refsOnCollectionDeleteExecute(txApp, collection, (refApp) => {
+        refApp.databases.webhooks?.model(refApp.databases, collection, "DeleteExecute");
         withDriverErrors(() => deleteModel(refApp.databases, collectionRow(collection)));
       });
     });
   } catch (error) {
+    app.databases.webhooks?.model(app.databases, collection, "AfterDeleteError");
     onErrorReloadCachedCollections(app);
     throw error;
   }
 
+  app.databases.webhooks?.model(app.databases, collection, "AfterDeleteSuccess");
   afterTransactionError(app, () => {});
 
   // OnCollectionAfterDeleteSuccess' notify (priority 999)
@@ -163,6 +167,8 @@ export function loadCollectionsCache(app: CollectionsApp): void {
 // app.save for a collection (core/db.go create/update)
 function save(app: CollectionsApp, collection: Collection, withValidations: boolean): void {
   const isNew = collection.isNew();
+  const op = isNew ? "Create" : "Update";
+  app.databases.webhooks?.model(app.databases, collection, op);
 
   try {
     onCollectionSave(app, collection);
@@ -190,6 +196,7 @@ function save(app: CollectionsApp, collection: Collection, withValidations: bool
 
     // run validations (if any)
     if (withValidations) {
+      app.databases.webhooks?.model(app.databases, collection, "Validate");
       const validateErr = validateCollection(app, collection);
       if (validateErr !== null) {
         throw validateErr;
@@ -198,6 +205,7 @@ function save(app: CollectionsApp, collection: Collection, withValidations: bool
 
     // db write
     onCollectionSaveExecute(app, collection, (txApp) => {
+      txApp.databases.webhooks?.model(txApp.databases, collection, op + "Execute");
       withDriverErrors(() => saveNoValidate(txApp.databases, collectionRow(collection)));
     });
 
@@ -221,6 +229,7 @@ function save(app: CollectionsApp, collection: Collection, withValidations: bool
 
     realtimeCollectionUpdate(app, collection, cachedAuth);
   } catch (error) {
+    app.databases.webhooks?.model(app.databases, collection, "After" + op + "Error");
     if (isNew) {
       collection.markAsNew(); // reset "new" state
     }
@@ -228,6 +237,7 @@ function save(app: CollectionsApp, collection: Collection, withValidations: bool
     throw error;
   }
 
+  app.databases.webhooks?.model(app.databases, collection, "After" + op + "Success");
   // OnCollectionAfterCreateSuccess/UpdateSuccess' notify (priority 999)
   notifyAfterSave(app.databases, app.notify, "collections");
 

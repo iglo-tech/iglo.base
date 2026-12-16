@@ -232,6 +232,7 @@ function realtimeConnect(e: RequestEvent, timers: RealtimeTimers): HandlerResult
     }
     try {
       m.writeSSE((chunk) => controller.enqueue(chunk), client.id());
+      e.app.databases.webhooks?.notify("onRealtimeMessageSend");
     } catch (error) {
       // the client went away
       closed(

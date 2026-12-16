@@ -16,7 +16,8 @@
 // this loop bootstraps and serves again; upstream bootstraps and reverts
 // but its server stays down, and the process exits after 3 seconds.
 
-import { existsSync, readFileSync } from "node:fs";
+import { Webhooks } from "@/webhooks/delivery";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import type { FlagSpec, FlagValue } from "@/cli/flags";
@@ -239,6 +240,24 @@ export async function runServeCommand(
 
     let stopWatching: (() => void) | undefined;
     try {
+      const directory = appContext.getenv("IGLO_WEBHOOK_DIR");
+      if (directory) {
+        if (
+          existsSync(app.publicDir) &&
+          (realpathSync(directory) + "/").startsWith(realpathSync(app.publicDir) + "/")
+        ) {
+          throw new Error("Keep the webhook directory outside the public directory");
+        }
+        appContext.databases.webhooks = Webhooks.open(
+          directory,
+          appContext.dataDir,
+          (name) => appContext.getenv(name),
+          appContext.clock,
+          (message) => appContext.logger.error(message),
+        );
+        appContext.databases.webhooks.notify("onBootstrap");
+        appContext.databases.webhooks.start();
+      }
       if (schemaText === undefined) {
         // ensure that the latest migrations are applied before starting the server
         up(appContext, migrations);
@@ -276,7 +295,14 @@ export async function runServeCommand(
       );
     } finally {
       stopWatching?.();
-      await clearBootstrap(appContext);
+      const delivery = appContext.databases.webhooks;
+      delivery?.notify("onTerminate");
+      try {
+        await clearBootstrap(appContext);
+      } finally {
+        delivery?.notify("onBootstrapClear");
+        await delivery?.close();
+      }
     }
 
     if (restarts.length === 0) {
