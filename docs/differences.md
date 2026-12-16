@@ -4,6 +4,10 @@ iglo.base is a port of PocketBase v0.42.3. Your data, your SDKs and your API cal
 
 For the API itself (endpoints, filters, rules, realtime) use PocketBase's documentation at [pocketbase.io/docs](https://pocketbase.io/docs/). It applies to iglo.base. Every API response is compared with PocketBase v0.42.3 by a test suite; the differences below are the ones that are known and intended.
 
+## OAuth2
+
+Review the [OAuth2 migration guide](oauth2.md) for signup field restrictions, unverified accounts and optional server-managed callbacks.
+
 ## What is not there
 
 | In PocketBase | In iglo.base | What to use instead |

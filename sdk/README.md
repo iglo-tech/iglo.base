@@ -26,6 +26,20 @@ This is a fork of the [PocketBase JavaScript SDK](https://ganigeorgiev.com/pocke
 - [Development](#development)
 
 
+## Server-managed OAuth2
+
+On a configured iglo.base collection, use the same-origin browser methods below. Both take no arguments. The callback completes provisioning on the server. The second method redeems a single-use HttpOnly cookie and saves the session to the auth store.
+
+```ts
+// On click
+location.assign((await pb.collection("users").startOAuth2()).url)
+
+// On the configured return page
+const auth = await pb.collection("users").finishOAuth2()
+```
+
+The legacy popup, SSR redirect and code exchange methods target unmanaged collections. Remove client `createData` for new signups. See [configuration, MFA and migration](https://github.com/iglo-tech/iglo.base/blob/main/docs/oauth2.md).
+
 ## Installation
 
 ### Browser (ES modules)

@@ -52,7 +52,15 @@ export async function runDifferential(scenario: Scenario): Promise<DifferentialR
 
     const started = await Promise.allSettled([
       startUpstream({ dataDir: upstreamDir }),
-      startServer([], igloBaseDir),
+      startServer(
+        [],
+        igloBaseDir,
+        undefined,
+        undefined,
+        scenario.url.includes("/auth-with-oauth2")
+          ? { IGLO_OAUTH2_UPSTREAM_COMPAT: "_pb_users_auth_" }
+          : {},
+      ),
     ]);
     const [upStart, igStart] = started;
     if (upStart.status === "rejected" || igStart.status === "rejected") {

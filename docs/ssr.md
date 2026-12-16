@@ -135,6 +135,8 @@ The default routes are `POST /api/pb/renew` (browser token renewal), `POST /api/
 
 ## OAuth2 providers
 
+The redirect and popup flows below apply to unmanaged collections. For [server-managed OAuth2](oauth2.md), use the browser client's collection methods `startOAuth2()` and `finishOAuth2()` at the API origin. After successful redemption, `await pb.handOff()` transfers the token to the SSR session when the adapter's handoff and renew routes are configured. These routes do no account setup.
+
 A provider sign-in has two flows. Each returns to a different URL, so register the URL for each flow your app uses with the provider:
 
 | Flow | Use it for | Register with the provider |

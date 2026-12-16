@@ -72,6 +72,7 @@ const providerRequestTimeoutMs = 30_000;
 
 // The test seams of the flow (see newRouter): nothing in the executable sets them.
 export interface RecordAuthOptions {
+  upstreamOAuth2?: ReadonlySet<string>;
   // OAuth2ProviderConfig.InitProvider
   initProvider?: (config: OAuth2ProviderConfig) => BaseProvider;
   // the options of the avatar download
@@ -81,12 +82,17 @@ export interface RecordAuthOptions {
 export async function recordAuthWithOAuth2(
   e: RequestEvent,
   options: RecordAuthOptions = {},
+  managed?: ReadonlyMap<string, unknown>,
+  compatibility?: ReadonlySet<string>,
 ): Promise<HandlerResult> {
   const collection = findAuthCollection(e);
   if (collection instanceof ApiError) {
     return collection;
   }
 
+  if (managed?.has(collection.id)) {
+    return e.forbiddenError("Use server-managed OAuth2.", null);
+  }
   if (!collection.oauth2.enabled) {
     return e.forbiddenError(
       "The collection is not configured to allow OAuth2 authentication.",
@@ -237,6 +243,20 @@ export async function recordAuthWithOAuth2(
   }
 
   // ---------------------------------------------------------------
+
+  // Upstream resets unverified accounts and their links during login.
+  // Leave them untouched until an operator reconciles the identity.
+  if (authRecord && !authRecord.verified() && !compatibility?.has(collection.id)) {
+    return e.forbiddenError("OAuth2 requires a verified account.", null);
+  }
+  if (
+    !authRecord &&
+    createData &&
+    Object.keys(createData).length &&
+    !compatibility?.has(collection.id)
+  ) {
+    return e.forbiddenError("Client OAuth2 signup fields are disabled.", null);
+  }
 
   const submit: OAuth2Submit = {
     collection,

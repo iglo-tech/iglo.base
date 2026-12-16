@@ -51,7 +51,15 @@ export async function send(
 export async function runAgainstIgloBase(scenario: Scenario): Promise<Array<string>> {
   const fixture = await preparedFixture(scenario);
   try {
-    const server = await startServer([], fixture.dataDir);
+    const server = await startServer(
+      [],
+      fixture.dataDir,
+      undefined,
+      undefined,
+      scenario.url.includes("/auth-with-oauth2")
+        ? { IGLO_OAUTH2_UPSTREAM_COMPAT: "_pb_users_auth_" }
+        : {},
+    );
     try {
       const res = await send(server.url, scenario);
       if ("error" in res) {
