@@ -12,10 +12,8 @@
 //   - a file of over 16 MiB whose type Bun.serve would mark as a download
 //     (application/zip, application/octet-stream, ...), and a
 //     multipart/byteranges body of over 16 MiB: Bun.serve adds
-//     "Content-Disposition: filename=..." to such a streamed file (reported
-//     in the M5.7 PR for the lead); checked here for that header only;
-//   - Content-Length of a HEAD error response: Go sends none, Bun.serve sends
-//     "0" for an empty body (any HEAD error, not only here; backlog).
+//     "Content-Disposition: inline; filename=..." to such a streamed file.
+//     The ZIP case checks the exact header separately.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -268,10 +266,6 @@ describe.each([
   for (const [method, target, headers] of requests) {
     test(`${method} ${target} ${headers ? JSON.stringify(headers) : ""}`, async () => {
       const { upstream, igloBase } = await both(pair(), method, target, headers);
-      if (method === "HEAD" && upstream.status >= 400) {
-        expect(igloBase.headers).toContain("content-length: 0");
-        igloBase.headers = igloBase.headers.filter((h) => h !== "content-length: 0");
-      }
       expect(igloBase).toEqual(upstream);
     });
   }
@@ -300,7 +294,7 @@ describe.each([
       expect(igloBase).toEqual(upstream);
     }
     const ig = await rawRequest(pair().igloBase.url, "GET", "/big.zip");
-    expect(ig.headers.get("content-disposition")).toBe(`filename="big.zip"`);
+    expect(ig.headers.get("content-disposition")).toBe(`inline; filename="big.zip"`);
   });
 
   test("a large multipart/byteranges body: the same parts (reported difference)", async () => {
