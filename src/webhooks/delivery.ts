@@ -1,3 +1,5 @@
+import { SignupIntents } from "@/webhooks/signup";
+import type { RecordsApp } from "@/records/record-query";
 import type { RequestInfo } from "@/app/event-request";
 import { Database } from "bun:sqlite";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -71,6 +73,8 @@ function valid(value: unknown): value is Config {
 }
 
 export class Webhooks {
+  private readonly signups: SignupIntents;
+  private readonly staged = new WeakMap<Row, Set<string>>();
   private timer?: ReturnType<typeof setInterval>;
   private running?: Promise<void>;
   private active = 0;
@@ -83,7 +87,9 @@ export class Webhooks {
     private clock: Clock,
     private send: Post,
     private report: (message: string) => void,
-  ) {}
+  ) {
+    this.signups = new SignupIntents(db);
+  }
   static open(
     directory: string,
     dataDir: string,
@@ -252,6 +258,46 @@ export class Webhooks {
     }
     return { ...this.projection(collection, null, row), recordId: row.id };
   }
+  // Called after saving both rows, before committing either. A failed
+  // staging write aborts the transaction instead of losing registration.
+  stageSignup(db: Databases, account: Row, link: string): void {
+    const tx = db.txInfo();
+    if (!tx || tx.isForAuxDB || !link || !account.id) {
+      throw new Error("Expected an account transaction");
+    }
+    const data = this.record(account);
+    if (!this.matches(data)) {
+      return;
+    }
+    const staged = new Set<string>();
+    for (const event of ["onRecordAfterCreateSuccess", "onModelAfterCreateSuccess"]) {
+      if (!this.config.notify.includes(event)) {
+        continue;
+      }
+      const id = this.signups.prepare(
+        link,
+        account.collection().id,
+        account.id,
+        event,
+        JSON.stringify(data),
+      );
+      staged.add(event);
+      tx.onComplete((error) => {
+        try {
+          this.signups.finish(id, error === null, this.now());
+        } catch {
+          this.report("Pending signup webhook requires restart for recovery: " + id);
+        }
+      });
+    }
+    this.staged.set(account, staged);
+    tx.onComplete(() => {
+      this.staged.delete(account);
+    });
+  }
+  recoverSignups(app: RecordsApp): void {
+    this.signups.recover(app, this.now());
+  }
   // Operation and Execute describe attempts. Only After...Success describes a commit.
   model(db: Databases, subject: Row | Collection | string, phase: string): void {
     const family =
@@ -263,8 +309,14 @@ export class Webhooks {
           ? this.record(subject)
           : { collectionId: subject.id };
     const emit = (suffix: string) => {
-      this.notify("onModel" + suffix, data);
-      if (family !== "Model") {
+      const staged =
+        typeof subject !== "string" && "collection" in subject
+          ? this.staged.get(subject)
+          : undefined;
+      if (!staged?.has("onModel" + suffix)) {
+        this.notify("onModel" + suffix, data);
+      }
+      if (family !== "Model" && !staged?.has("on" + family + suffix)) {
         this.notify("on" + family + suffix, data);
       }
     };

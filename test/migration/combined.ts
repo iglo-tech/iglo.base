@@ -82,6 +82,7 @@ export async function combinedServer(
         };
       },
     );
+    hooks.recoverSignups(app);
     app.databases.webhooks = hooks;
     return hooks;
   }
