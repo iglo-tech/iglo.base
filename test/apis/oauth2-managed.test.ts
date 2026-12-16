@@ -185,7 +185,7 @@ async function fixture(
         // Small pages exercise the entire lookup even with a synthetic data set.
         for (let page = 1; allow; page++) {
           const response = await fetch(
-            origin + path + "/records?fields=email&sort=id&perPage=5&page=" + page,
+            origin + path + "/records?fields=email&sort=id&perPage=2&page=" + page,
             {
               headers: { Authorization: superuserToken },
             },
