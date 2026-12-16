@@ -218,8 +218,23 @@ async function authorize(
   before: ReturnType<typeof resolveIdentity>,
   flow: Flow,
 ): Promise<AuthRecord> {
+  // A generic auth veto must precede provisioning. A new account has no ID yet.
+  const hooks = e.app.databases.webhooks;
+  if (
+    hooks &&
+    !(await hooks.allow("onRecordAuthRequest", {
+      collectionId: c.id,
+      recordId: before.record?.id,
+    }))
+  ) {
+    throw new Error("Auth policy denied");
+  }
   const changes = await decide(p, e.app, flow.controller.signal, user, before.record?.id);
   const candidate = before.record ?? provision(c, user, { ...p.presets, ...changes });
+  const create = before.record ? undefined : hooks?.projection(c, null, candidate);
+  if (hooks && create && !(await hooks.allow("onRecordCreateRequest", create))) {
+    throw new Error("Signup creation denied");
+  }
   if (!before.record) {
     await run(settlePasswordHashes(e.app, candidate));
   }
@@ -230,6 +245,15 @@ async function authorize(
   }
   let result: AuthRecord | undefined;
   runInTransaction(e.app.databases, (databases) => {
+    if (hooks && create) {
+      databases.txInfo()?.onComplete((error) => {
+        hooks.notify("onRecordCreateRequest", {
+          ...create,
+          success: error === null,
+          recordId: error === null ? candidate.id : undefined,
+        });
+      });
+    }
     const app = { ...e.app, databases };
     const current = findCollectionByNameOrId(app, c.id);
     if (current.id !== c.id || current.updated.toString() !== c.updated.toString()) {
@@ -412,6 +436,7 @@ export function bindManagedOAuth(
             record,
             MFAMethodOAuth2,
             undefined,
+            "approvedAtCallback",
             ticket.info,
           );
         }

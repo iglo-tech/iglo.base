@@ -14,13 +14,21 @@
 // Logs: the redirectUrl deprecation warning, the debug line of Apple's
 // missing name and a failed avatar download, as upstream.
 
+import { isDeepStrictEqual } from "node:util";
 import type { App } from "@/app/app";
 import { RequestEventKeyInfoContext, RequestInfoContextOAuth2 } from "@/app/event-request";
 import type { RequestEvent } from "@/app/event-request";
 import { findAuthCollection } from "@/apis/record-auth";
 import { oauth2RedirectAppleNameStoreKeyPrefix } from "@/apis/record-auth-with-oauth2-redirect";
 import { firstApiError, recordAuthResponseWithNewToken } from "@/apis/record-helpers";
-import { InternalRequest, prepareItem, processInternalRequest, setItemBody } from "@/batch/batch";
+import { findCachedCollectionByNameOrId } from "@/collections/collection-query";
+import {
+  checkSignupRate,
+  InternalRequest,
+  prepareItem,
+  processInternalRequest,
+  setItemBody,
+} from "@/batch/batch";
 import type { PreparedItem } from "@/batch/batch";
 import type { Collection } from "@/collections/collection-model";
 import type { OAuth2ProviderConfig } from "@/collections/collection-model-auth-options";
@@ -295,6 +303,20 @@ export async function recordAuthWithOAuth2(
     );
   }
 
+  const hooks = e.app.databases.webhooks;
+  if (hooks && submit.createItem) {
+    const limit = checkSignupRate(e, submit.createItem, collection);
+    if (limit) {
+      return limit;
+    }
+    const draft = oauth2CreatePayload(e.app, submit);
+    submit.approved = draft;
+    if (
+      !(await hooks.allow("onRecordCreateRequest", hooks.projection(collection, draft.payload)))
+    ) {
+      return e.forbiddenError("", null);
+    }
+  }
   // S3 may take longer than the server's idle timeout to answer
   if (e.app.settings.S3.Enabled) {
     e.response.disableTimeout();
@@ -464,6 +486,7 @@ function oldCanAssignUsername(app: RecordsApp, collection: Collection, username:
 
 // RecordAuthWithOAuth2RequestEvent, with what the transaction needs prepared
 interface OAuth2Submit {
+  approved?: ReturnType<typeof oauth2CreatePayload>;
   collection: Collection;
   providerName: string;
   oauth2User: AuthUser;
@@ -576,7 +599,41 @@ function oauth2Submit(
         throw new Error("superusers are not allowed to sign-up with OAuth2");
       }
 
-      const { payload, avatarField } = oauth2CreatePayload(txApp, s);
+      // Approval applies only to this draft and this new identity. Another
+      // request may have linked the provider or registered the email meanwhile.
+      const draft = oauth2CreatePayload(txApp, s);
+      if (txApp.databases.webhooks) {
+        const current = findCachedCollectionByNameOrId(txApp, s.collection.name);
+        if (current.id !== s.collection.id || !isDeepStrictEqual(draft, s.approved)) {
+          throw new Error("Signup changed during approval");
+        }
+        try {
+          findFirstExternalAuthByExpr(
+            txApp,
+            new HashExp({
+              collectionRef: s.collection.id,
+              provider: s.providerName,
+              providerId: s.oauth2User.id,
+            }),
+          );
+          throw new Error("OAuth link changed during approval");
+        } catch (error) {
+          if (!isNoRows(error)) {
+            throw error;
+          }
+        }
+        if (s.oauth2User.email) {
+          try {
+            findAuthRecordByEmail(txApp, s.collection.id, s.oauth2User.email);
+            throw new Error("Account changed during approval");
+          } catch (error) {
+            if (!isNoRows(error)) {
+              throw error;
+            }
+          }
+        }
+      }
+      const { payload, avatarField } = draft;
 
       const created = sendOAuth2RecordCreateRequest(txApp, e, s, payload, avatarField);
 

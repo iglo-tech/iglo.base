@@ -11,6 +11,7 @@
 // main.go registers the jsvm plugin before anything runs, so the migration
 // files load first, whatever the command (registerMigrations).
 
+import type { Post } from "@/webhooks/wire";
 import { basename, dirname, join } from "node:path";
 
 import { argsMinusFirst, FlagError, parseFlags, stripFlags } from "@/cli/flags";
@@ -40,6 +41,8 @@ export const version: string = typeof IGLO_VERSION === "string" ? IGLO_VERSION :
 const defaultQueryTimeout = 30;
 
 export interface CliContext {
+  // In-process transport for executable lifecycle tests only.
+  webhookPost?: Post;
   // os.Args[1:]
   args: Array<string>;
   // os.Args[0], the path the executable was invoked as

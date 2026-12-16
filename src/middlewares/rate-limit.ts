@@ -104,6 +104,30 @@ export function collectionPathRateLimit(
   };
 }
 
+// A policy preflight and its CRUD action share one admission. Synthetic
+// events copy their parent's store, so bind the marker to the exact request.
+export function recordAdmissionKey(id: string, action: string) {
+  return "webhook.rate." + id + "." + action;
+}
+export function checkRecordRateLimit(
+  e: RequestEvent,
+  collection: Collection,
+  action: string,
+): ApiError | undefined {
+  if (!e.app.databases.webhooks) {
+    return checkCollectionRateLimit(e, collection, action);
+  }
+  const key = recordAdmissionKey(collection.id, action);
+  if (e.get(key) === e.request) {
+    return undefined;
+  }
+  const error = checkCollectionRateLimit(e, collection, action);
+  if (!error) {
+    e.set(key, e.request);
+  }
+  return error;
+}
+
 // checkCollectionRateLimit checks whether the current request satisfy the
 // rate limit configuration for the specific collection.
 //

@@ -107,6 +107,7 @@ export async function restoreBackup(app: App, name: string): Promise<void> {
   app.store.set(StoreKeyActiveBackup, name);
 
   try {
+    await app.databases.webhooks?.before("onBackupRestore");
     // the log writer holds no batch and no connection to files that are
     // replaced (D31); after a restart it belongs to the closed app and
     // resume does nothing

@@ -16,6 +16,8 @@
 - Byte-identical output where it does not affect clients (JSON key spacing, header order, thumbnail encoder bytes). Semantic equality is the bar; see [API compatibility](04-api-compatibility.md).
 - A public community project: no support process, no release promise, no community governance files (same stance as iglo.monitor).
 
+[Signed webhooks](15-webhooks.md) are an optional fixed HTTP protocol for operators. They do not execute user code or expose in-process objects.
+
 ## Removed: the extension surface
 
 Everything described under [Extending PocketBase](https://pocketbase.io/docs/use-as-framework/) is removed, except JavaScript migrations, which are kept ([D23](10-decisions.md#d23-javascript-migrations-are-supported)). The only other removals are the `update` command ([below](#removed-the-update-command)) and automatic HTTPS ([below](#removed-automatic-https)).

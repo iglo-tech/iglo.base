@@ -92,6 +92,7 @@ export async function recordAuthResponseWithNewToken(
   authRecord: Record,
   authMethod: string,
   meta: unknown,
+  authPolicy: "check" | "approvedAtCallback" = "check",
   authInfo?: RequestInfo,
 ): Promise<HandlerResult> {
   let token: string;
@@ -101,7 +102,7 @@ export async function recordAuthResponseWithNewToken(
     return e.internalServerError("Failed to create auth token.", error);
   }
 
-  return recordAuthResponse(e, authRecord, token, authMethod, meta, authInfo);
+  return recordAuthResponse(e, authRecord, token, authMethod, meta, authPolicy, authInfo);
 }
 
 // recordAuthResponse; meta is omitted from the body when undefined (Go's
@@ -112,6 +113,7 @@ export async function recordAuthResponse(
   token: string,
   authMethod: string,
   meta: unknown,
+  authPolicy: "check" | "approvedAtCallback" = "check",
   authInfo?: RequestInfo,
 ): Promise<HandlerResult> {
   if (authRecord.isSuperuser()) {
@@ -148,6 +150,14 @@ export async function recordAuthResponse(
     );
   }
 
+  const hooks = e.app.databases.webhooks;
+  if (hooks) {
+    const data = { collectionId: authRecord.collection().id, recordId: authRecord.id };
+    if (authPolicy === "check" && !(await hooks.allow("onRecordAuthRequest", data))) {
+      return e.forbiddenError("", null);
+    }
+    hooks.notify("onRecordAuthRequest", data);
+  }
   // the OnRecordAuthRequest default action
   if (e.written()) {
     return undefined;
@@ -173,6 +183,7 @@ export async function recordAuthResponse(
   const requestInfo = Object.assign(new RequestInfo(), originalRequestInfo);
   requestInfo.auth = authRecord;
 
+  hooks?.notify("onRecordEnrich", hooks.record(authRecord));
   // the OnRecordEnrich default action
   if (authRecord.isSuperuser()) {
     authRecord.unhide(...authRecord.collection().fields.fieldNames());
@@ -419,6 +430,12 @@ export async function enrichRecords(
 
   try {
     await defaultEnrichRecords(e.app, info, records, ...expands);
+    const hooks = e.app.databases.webhooks;
+    if (hooks) {
+      for (const record of records) {
+        hooks.notify("onRecordEnrich", hooks.record(record));
+      }
+    }
   } catch (error) {
     // not critical
     e.app.logger.warn("failed to apply default enriching", { error });

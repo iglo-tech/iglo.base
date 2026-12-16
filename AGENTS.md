@@ -21,7 +21,11 @@ These override convenience, style and performance. Read `docs/design/03-data-com
 
 Managed OAuth2 is an explicit server feature. Read `docs/oauth2.md` before changing auth. Keep the signed signup/login decision outside write transactions, deny client setup fields by default and keep the legacy exchange disabled for managed collection IDs. Read OAuth settings through app.getenv. Keep create, update and delete locked in one-time allowance fixtures. Upstream OAuth2 scenarios explicitly select compatibility mode. Run `bun run sdk:build` then `bun test test/apis/oauth2-managed.test.ts` for both isolated app fixtures.
 
-## No extension surface
+## Signed webhooks
+
+Operator-configured HTTPS webhooks are supported under `serve` only. Read `docs/design/15-webhooks.md` before changing delivery. Keep policy I/O outside transactions, stage write success before commit and promote it only after confirmed commit, and keep the queue out of `pb_data`. Never serialize raw models or secrets. Run `bun scripts/webhook-parity.ts` after upstream preparation and keep the runtime inventory test in the differential suite.
+
+## No embedded extension surface
 
 Do not add hooks, plugins, event buses for user code, an embedded JavaScript VM, custom route registration, dashboard extensions, a public library API or "escape hatch" configuration that runs user code. See `docs/design/01-scope.md` and decision D5. The one exception is JavaScript migrations in `pb_migrations` (D23), run by Bun with the bindings upstream gives migration files. TypeScript data migrations next to the schema file (D40, built on `develop`) are the same exception: migration files, run only when the schema is applied (at startup, or on a file change in development mode). Internal modules may call each other; that is not an extension API.
 

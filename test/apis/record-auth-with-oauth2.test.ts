@@ -13,7 +13,10 @@
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { Webhooks } from "@/webhooks/delivery";
+import { sign as signWebhook } from "@/webhooks/wire";
+import { existsSync, readdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { newRouter } from "@/apis/base";
@@ -26,6 +29,8 @@ import { findCollectionByNameOrId } from "@/collections/collection-query";
 import { saveCollection } from "@/collections/collection-save";
 import { AuthUser, BaseProvider } from "@/oauth2/base-provider";
 import { Token } from "@/oauth2/token";
+import { findFirstExternalAuthByExpr } from "@/records/external-auth-query";
+import { HashExp } from "@/db/dbx/expression";
 import { findAuthRecordByEmail } from "@/records/record-query";
 import { Client } from "@/tools/subscriptions/client";
 
@@ -551,4 +556,122 @@ test("two routers in one process read their own OAuth configuration and secrets"
   expect((await second(b)).status).toBe(200);
   expect((await first(b)).status).toBe(403);
   expect((await second(a)).status).toBe(403);
+});
+
+test("only the configured brand emits the committed OAuth registration, once", async () => {
+  useProvider("oidc");
+  const directory = mkdtempSync(join(tmpdir(), "registration-"));
+  const collectionId = findCollectionByNameOrId(app, "users").id;
+  let decisions = 0;
+  const messages: Array<JsonObject> = [];
+  const secret = crypto.randomUUID();
+  writeFileSync(
+    join(directory, "config.json"),
+    JSON.stringify({
+      appId: "brand",
+      collectionId,
+      ip: "93.184.216.34",
+      url: "https://hooks.example.invalid/events",
+      secretEnv: "SIGNING_KEY",
+      notify: ["onRecordAfterCreateSuccess", "onRecordAuthRequest"],
+      policy: ["onRecordCreateRequest"],
+    }),
+  );
+  const hooks = Webhooks.open(
+    directory,
+    app.dataDir,
+    () => secret,
+    app.clock,
+    (message) => app.logger.error(message),
+    async (_url, _ip, body, signature) => {
+      if (signWebhook(secret, body) !== signature) {
+        throw new Error("signature");
+      }
+      const event = JSON.parse(body) as JsonObject;
+      if (event["event"] === "onRecordCreateRequest") {
+        decisions++;
+        const reply = Buffer.from(JSON.stringify({ id: event["id"], allow: decisions === 2 }));
+        return { body: reply, signature: signWebhook(secret, reply) };
+      }
+      messages.push(event);
+      return { body: Buffer.alloc(0) };
+    },
+  );
+  const other = await openFixtureApp();
+  const first = app;
+  try {
+    app.databases.webhooks = hooks;
+    expect((await signIn(options(oauth2User()), { provider: "oidc" })).status).toBe(403);
+    expect(() => findAuthRecordByEmail(app, collectionId, oauth2User().email)).toThrow();
+    expect(() =>
+      findFirstExternalAuthByExpr(
+        app,
+        new HashExp({ provider: "oidc", providerId: oauth2User().id }),
+      ),
+    ).toThrow();
+    const result = await signIn(options(oauth2User()), { provider: "oidc" });
+    expect(result.status).toBe(200);
+    const record = result.json["record"] as JsonObject;
+    expect((await signIn(options(oauth2User()), { provider: "oidc" })).status).toBe(200);
+    app = other;
+    useProvider("oidc");
+    expect((await signIn(options(oauth2User()), { provider: "oidc" })).status).toBe(200);
+    await hooks.drain();
+    expect(decisions).toBe(2);
+    expect(messages.map((m) => m["event"])).toEqual([
+      "onRecordAfterCreateSuccess",
+      "onRecordAuthRequest",
+      "onRecordAuthRequest",
+    ]);
+    expect(messages[0]?.["data"]).toEqual({ collectionId, recordId: String(record["id"]) });
+    expect(messages[0]).toMatchObject({ appId: "brand", event: "onRecordAfterCreateSuccess" });
+  } finally {
+    app = first;
+    app.databases.webhooks = undefined;
+    await other.cleanup();
+    await hooks.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("synthetic OAuth create reports the final signup outcome once", async () => {
+  useProvider("oidc");
+  const directory = mkdtempSync(join(tmpdir(), "synthetic-"));
+  const collectionId = findCollectionByNameOrId(app, "users").id;
+  const messages: Array<JsonObject> = [];
+  writeFileSync(
+    join(directory, "config.json"),
+    JSON.stringify({
+      appId: "brand",
+      collectionId,
+      ip: "93.184.216.34",
+      url: "https://hooks.example.invalid/events",
+      secretEnv: "SIGNING_KEY",
+      notify: ["onRecordCreateRequest"],
+      policy: [],
+    }),
+  );
+  const hooks = Webhooks.open(
+    directory,
+    app.dataDir,
+    () => crypto.randomUUID(),
+    app.clock,
+    () => {},
+    async (_url, _ip, body) => {
+      messages.push(JSON.parse(body) as JsonObject);
+      return { body: Buffer.alloc(0) };
+    },
+  );
+  try {
+    app.databases.webhooks = hooks;
+    for (let n = 0; n < 2; n++) {
+      expect((await signIn(options(oauth2User()), { provider: "oidc" })).status).toBe(200);
+    }
+    await hooks.drain();
+    expect(messages.map((m) => m["data"])).toEqual([{ collectionId, success: true }]);
+  } finally {
+    app.databases.webhooks = undefined;
+    await hooks.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

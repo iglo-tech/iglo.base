@@ -112,6 +112,7 @@ import { CollectionTypeAuth } from "@/collections/collection-model";
 import type { Collection } from "@/collections/collection-model";
 import { withDriverErrors } from "@/collections/driver-error";
 import { joinErrors, wrapError } from "@/collections/view";
+import { runInTransaction } from "@/db/tx";
 import type { Databases } from "@/db/base";
 import { deleteModel, saveNoValidate } from "@/db/db";
 import type { DBExporter } from "@/db/db";
@@ -462,6 +463,7 @@ export function* inTransaction(app: RecordsApp, fn: Next): Step {
 // validate
 
 export function* validateStep(app: RecordsApp, record: Record): Step {
+  app.databases.webhooks?.model(app.databases, record, "Validate");
   // OnRecordValidate
   yield* callFieldInterceptors(app, record, InterceptorActionValidate, () =>
     syncStep(() => onRecordValidate(app, record)),
@@ -503,6 +505,7 @@ function* createStep(app: RecordsApp, record: Record, withValidations: boolean):
   reservePreUploadedId(record);
 
   try {
+    app.databases.webhooks?.model(app.databases, record, "Create");
     // OnRecordCreate
     yield* callFieldInterceptors(app, record, InterceptorActionCreate, function* () {
       // run validations (if any)
@@ -528,6 +531,7 @@ function* createStep(app: RecordsApp, record: Record, withValidations: boolean):
 
 function* updateStep(app: RecordsApp, record: Record, withValidations: boolean): Step {
   try {
+    app.databases.webhooks?.model(app.databases, record, "Update");
     // OnRecordUpdate
     yield* callFieldInterceptors(app, record, InterceptorActionUpdate, () =>
       mfasOnUpdate(app, record, (mfaApp) =>
@@ -583,6 +587,13 @@ function* afterError(
   errorAction: string,
   actionErr: unknown,
 ): Generator<unknown, never, unknown> {
+  app.databases.webhooks?.model(
+    app.databases,
+    record,
+    errorAction === InterceptorActionAfterCreateError
+      ? "AfterCreateError"
+      : "A" + errorAction.slice(1),
+  );
   try {
     yield* callFieldInterceptors(app, record, errorAction, noop);
   } catch (error) {
@@ -599,6 +610,7 @@ function* afterSuccess(
   successAction: string,
   errorAction: string,
 ): Step {
+  app.databases.webhooks?.rollback(app.databases, record, "A" + successAction.slice(1) + "Error");
   const txInfo = app.databases.txInfo();
   if (txInfo === null) {
     yield* callFieldInterceptors(
@@ -803,7 +815,20 @@ function* onRecordSaveExecute(app: RecordsApp, record: Record, next: Next): Step
 // the model's db write (core/db.go create/update)
 function dbWrite(app: RecordsApp, record: Record): Step {
   return syncStep(() => {
-    withDriverErrors(() => saveNoValidate(app.databases, recordRow(record)));
+    app.databases.webhooks?.model(
+      app.databases,
+      record,
+      record.isNew() ? "CreateExecute" : "UpdateExecute",
+    );
+    if (!app.databases.webhooks) {
+      withDriverErrors(() => saveNoValidate(app.databases, recordRow(record)));
+      return;
+    }
+    const phase = record.isNew() ? "AfterCreateSuccess" : "AfterUpdateSuccess";
+    runInTransaction(app.databases, (db) => {
+      withDriverErrors(() => saveNoValidate(db, recordRow(record)));
+      db.webhooks?.model(db, record, phase);
+    });
   });
 }
 
@@ -812,6 +837,7 @@ function dbWrite(app: RecordsApp, record: Record): Step {
 
 export function* deleteStep(app: RecordsApp, record: Record): Step {
   try {
+    app.databases.webhooks?.model(app.databases, record, "Delete");
     // OnRecordDelete
     yield* callFieldInterceptors(app, record, InterceptorActionDelete, function* () {
       if (record.collection().isView()) {
@@ -847,7 +873,9 @@ export function* deleteStep(app: RecordsApp, record: Record): Step {
 
 function dbDelete(app: RecordsApp, record: Record): Step {
   return syncStep(() => {
+    app.databases.webhooks?.model(app.databases, record, "DeleteExecute");
     withDriverErrors(() => deleteModel(app.databases, recordRow(record)));
+    app.databases.webhooks?.model(app.databases, record, "AfterDeleteSuccess");
   });
 }
 

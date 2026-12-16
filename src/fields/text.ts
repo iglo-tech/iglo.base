@@ -74,6 +74,10 @@ const forbiddenPKCharacters = [
   " ",
 ];
 
+export function hasForbiddenPKCharacter(value: string): boolean {
+  return forbiddenPKCharacters.some((ch) => value.includes(ch));
+}
+
 // (see largestReservedPKLength)
 const caseInsensitiveReservedPKs = [
   // reserved Windows files names
