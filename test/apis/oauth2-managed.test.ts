@@ -1,3 +1,4 @@
+import { combinedServer } from "@test/migration/combined";
 // Isolated integration fixtures. Only loopback endpoints and synthetic accounts.
 import PocketBase from "@iglo.tech/iglo.base";
 import { expect, test } from "bun:test";
@@ -38,7 +39,7 @@ interface Message {
   data: { email: string; sub: string; presets?: JsonObject; recordId?: string };
 }
 
-async function fixture(appId: string) {
+async function fixture(appId: string, registration = false) {
   const dataDir = tempDir();
   copyDataDir(fixtureDir, dataDir);
   const port = await freePort();
@@ -197,13 +198,13 @@ async function fixture(appId: string) {
     secretEnv: "POLICY_KEY",
     timeoutMs: 1000,
   };
-  const server = await startServer(
-    [],
-    dataDir,
-    undefined,
-    { name: String(port), urlPort: port },
-    { IGLO_OAUTH2: JSON.stringify([policy]), POLICY_KEY: secret },
-  );
+  const env = { IGLO_OAUTH2: JSON.stringify([policy]), POLICY_KEY: secret };
+  const delivery = registration
+    ? await combinedServer(dataDir, port, env, collectionId)
+    : undefined;
+  const server =
+    delivery ??
+    (await startServer([], dataDir, undefined, { name: String(port), urlPort: port }, env));
   const post = (route: string, binding = "", body?: JsonObject) =>
     fetch(origin + path + route, {
       method: "POST",
@@ -242,6 +243,7 @@ async function fixture(appId: string) {
   return {
     origin,
     dataDir,
+    delivery,
     post,
     begin,
     session,
@@ -407,3 +409,46 @@ test("YCD and Comments Tools managed OAuth2 with locked records and independent 
     await Promise.all([ct.close(), ycd.close()]);
   }
 }, 120_000);
+
+test("managed OAuth commits YCD registration before session handoff and retries without a second effect", async () => {
+  const ycd = await fixture("YCD", true);
+  const ct = await fixture("Comments Tools");
+  try {
+    const delivery = ycd.delivery;
+    if (!delivery) {
+      throw new Error("Missing delivery");
+    }
+    const email = "new@gmail.com";
+    await ct.session(await (await ct.begin(email)).callback());
+    for (const address of ["blocked@example.com", "rollback@example.com"]) {
+      expect((await (await ycd.begin(address)).callback()).status).toBe(403);
+    }
+    await delivery.drain();
+    expect(delivery.attempts).toEqual([]);
+    const first = await ycd.begin(email);
+    const second = await ycd.begin(email);
+    const callbacks = await Promise.all([first.callback(), second.callback()]);
+    const success = callbacks.find((response) => response.status === 303);
+    if (!success) {
+      throw new Error("Signup denied");
+    }
+    await delivery.drain();
+    expect(delivery.attempts).toHaveLength(1);
+    const { record } = await ycd.session(success);
+    expect(record["prepaidLimit"]).toBe(2500);
+    const eventId = delivery.attempts[0];
+    if (!eventId) {
+      throw new Error("Missing event");
+    }
+    const receipt = [{ eventId, recordId: record["id"] }];
+    expect(delivery.registrations()).toEqual(receipt);
+    await delivery.recover();
+    expect(delivery.attempts).toEqual([eventId, eventId]);
+    await ycd.session(await (await ycd.begin(email)).callback());
+    await delivery.drain();
+    expect(delivery.attempts).toHaveLength(2);
+    expect(delivery.registrations()).toEqual(receipt);
+  } finally {
+    await Promise.all([ct.close(), ycd.close()]);
+  }
+});
