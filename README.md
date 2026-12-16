@@ -6,7 +6,7 @@ Your existing PocketBase apps, SDKs and `pb_data` work unchanged. If you change 
 
 [Download](https://github.com/iglo-tech/iglo.base/releases/latest) · [Docker image](#docker) · [Operations guide](docs/operations.md) · [Move from PocketBase](docs/cutover.md) · [Differences](docs/differences.md) · [Why iglo.base?](docs/why-iglo-base.md)
 
-[Signed webhooks](docs/design/15-webhooks.md) let operators require approval before selected requests and deliver notifications after commit. They are disabled by default and use a separate queue outside `pb_data`.
+[Signed webhooks](docs/design/15-webhooks.md) let operators require approval before selected requests and deliver notifications after commit. They are disabled by default. A separate queue outside `pb_data` stages write notifications before commit and holds uncertain outcomes for operator reconciliation.
 
 ## Quick start
 

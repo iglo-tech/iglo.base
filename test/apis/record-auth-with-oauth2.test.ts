@@ -29,6 +29,8 @@ import { findCollectionByNameOrId } from "@/collections/collection-query";
 import { saveCollection } from "@/collections/collection-save";
 import { AuthUser, BaseProvider } from "@/oauth2/base-provider";
 import { Token } from "@/oauth2/token";
+import { findFirstExternalAuthByExpr } from "@/records/external-auth-query";
+import { HashExp } from "@/db/dbx/expression";
 import { findAuthRecordByEmail } from "@/records/record-query";
 import { Client } from "@/tools/subscriptions/client";
 
@@ -461,6 +463,7 @@ test("only the configured brand emits the committed OAuth registration, once", a
   useProvider("oidc");
   const directory = mkdtempSync(join(tmpdir(), "registration-"));
   const collectionId = findCollectionByNameOrId(app, "users").id;
+  let decisions = 0;
   const messages: Array<JsonObject> = [];
   const secret = crypto.randomUUID();
   writeFileSync(
@@ -471,8 +474,8 @@ test("only the configured brand emits the committed OAuth registration, once", a
       ip: "93.184.216.34",
       url: "https://hooks.example.invalid/events",
       secretEnv: "SIGNING_KEY",
-      notify: ["onRecordAfterCreateSuccess"],
-      policy: [],
+      notify: ["onRecordAfterCreateSuccess", "onRecordAuthRequest"],
+      policy: ["onRecordCreateRequest"],
     }),
   );
   const hooks = Webhooks.open(
@@ -485,7 +488,13 @@ test("only the configured brand emits the committed OAuth registration, once", a
       if (signWebhook(secret, body) !== signature) {
         throw new Error("signature");
       }
-      messages.push(JSON.parse(body) as JsonObject);
+      const event = JSON.parse(body) as JsonObject;
+      if (event["event"] === "onRecordCreateRequest") {
+        decisions++;
+        const reply = Buffer.from(JSON.stringify({ id: event["id"], allow: decisions === 2 }));
+        return { body: reply, signature: signWebhook(secret, reply) };
+      }
+      messages.push(event);
       return { body: Buffer.alloc(0) };
     },
   );
@@ -493,6 +502,14 @@ test("only the configured brand emits the committed OAuth registration, once", a
   const first = app;
   try {
     app.databases.webhooks = hooks;
+    expect((await signIn(options(oauth2User()), { provider: "oidc" })).status).toBe(403);
+    expect(() => findAuthRecordByEmail(app, collectionId, oauth2User().email)).toThrow();
+    expect(() =>
+      findFirstExternalAuthByExpr(
+        app,
+        new HashExp({ provider: "oidc", providerId: oauth2User().id }),
+      ),
+    ).toThrow();
     const result = await signIn(options(oauth2User()), { provider: "oidc" });
     expect(result.status).toBe(200);
     const record = result.json["record"] as JsonObject;
@@ -501,13 +518,60 @@ test("only the configured brand emits the committed OAuth registration, once", a
     useProvider("oidc");
     expect((await signIn(options(oauth2User()), { provider: "oidc" })).status).toBe(200);
     await hooks.drain();
-    expect(messages.length).toBe(1);
+    expect(decisions).toBe(2);
+    expect(messages.map((m) => m["event"])).toEqual([
+      "onRecordAfterCreateSuccess",
+      "onRecordAuthRequest",
+      "onRecordAuthRequest",
+    ]);
     expect(messages[0]?.["data"]).toEqual({ collectionId, recordId: String(record["id"]) });
     expect(messages[0]).toMatchObject({ appId: "brand", event: "onRecordAfterCreateSuccess" });
   } finally {
     app = first;
     app.databases.webhooks = undefined;
     await other.cleanup();
+    await hooks.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("synthetic OAuth create reports the final signup outcome once", async () => {
+  useProvider("oidc");
+  const directory = mkdtempSync(join(tmpdir(), "synthetic-"));
+  const collectionId = findCollectionByNameOrId(app, "users").id;
+  const messages: Array<JsonObject> = [];
+  writeFileSync(
+    join(directory, "config.json"),
+    JSON.stringify({
+      appId: "brand",
+      collectionId,
+      ip: "93.184.216.34",
+      url: "https://hooks.example.invalid/events",
+      secretEnv: "SIGNING_KEY",
+      notify: ["onRecordCreateRequest"],
+      policy: [],
+    }),
+  );
+  const hooks = Webhooks.open(
+    directory,
+    app.dataDir,
+    () => crypto.randomUUID(),
+    app.clock,
+    () => {},
+    async (_url, _ip, body) => {
+      messages.push(JSON.parse(body) as JsonObject);
+      return { body: Buffer.alloc(0) };
+    },
+  );
+  try {
+    app.databases.webhooks = hooks;
+    for (let n = 0; n < 2; n++) {
+      expect((await signIn(options(oauth2User()), { provider: "oidc" })).status).toBe(200);
+    }
+    await hooks.drain();
+    expect(messages.map((m) => m["data"])).toEqual([{ collectionId, success: true }]);
+  } finally {
+    app.databases.webhooks = undefined;
     await hooks.close();
     rmSync(directory, { recursive: true, force: true });
   }

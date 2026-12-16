@@ -124,6 +124,7 @@ export class Webhooks {
       db.exec(`PRAGMA busy_timeout=1000; PRAGMA synchronous=FULL;
  CREATE TABLE IF NOT EXISTS owner(singleton INTEGER PRIMARY KEY CHECK(singleton=1),binding TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,event TEXT NOT NULL,data TEXT NOT NULL,attempts INTEGER NOT NULL,due INTEGER);
+ CREATE TABLE IF NOT EXISTS pending(id TEXT PRIMARY KEY,event TEXT NOT NULL,data TEXT NOT NULL,created INTEGER NOT NULL);
  CREATE INDEX IF NOT EXISTS due ON jobs(due);`);
       const binding = JSON.stringify([config.appId, data, url.href]);
       db.run("INSERT OR IGNORE INTO owner VALUES(1,?)", [binding]);
@@ -150,8 +151,11 @@ export class Webhooks {
       event,
       timestamp: Math.floor(this.now() / 1000),
       appId: this.config.appId,
-      data,
+      data: JSON.parse(this.payload(data)) as Data,
     });
+    if (Buffer.byteLength(body) > 131_072) {
+      throw new Error("Webhook envelope too large");
+    }
     return this.send(this.url, this.config.ip, body, sign(this.key, body));
   }
   blocksBatch() {
@@ -191,6 +195,58 @@ export class Webhooks {
       this.active--;
     }
   }
+  private payload(data: Data) {
+    const safe = { ...data };
+    for (const field of ["collectionId", "recordId"] as const) {
+      const value = safe[field];
+      if (value !== undefined && !/^\w{1,100}$/.test(value)) {
+        delete safe[field];
+      }
+    }
+    const raw = JSON.stringify(safe);
+    if (Buffer.byteLength(raw) > 130_000) {
+      throw new Error("Webhook payload too large");
+    }
+    return raw;
+  }
+  // The separate queue can't participate in the pb_data commit. Persist
+  // intent first. Only the data transaction callback can make it runnable.
+  private stage(tx: NonNullable<ReturnType<Databases["txInfo"]>>, event: string, data: Data) {
+    if (!this.config.notify.includes(event) || !this.matches(data)) {
+      return;
+    }
+    const id = crypto.randomUUID();
+    this.db.run("INSERT INTO pending VALUES(?,?,?,?)", [id, event, this.payload(data), this.now()]);
+    tx.onComplete((error) => {
+      try {
+        this.db.transaction(() => {
+          if (error === null) {
+            this.db.run("INSERT INTO jobs SELECT id,event,data,0,? FROM pending WHERE id=?", [
+              this.now(),
+              id,
+            ]);
+          }
+          this.db.run("DELETE FROM pending WHERE id=?", [id]);
+        })();
+      } catch {
+        this.report("Webhook requires reconciliation: " + id);
+      }
+    });
+  }
+  synthetic(db: Databases, event: string, data: Data) {
+    const tx = db.txInfo();
+    if (!tx) {
+      throw new Error("Synthetic request needs a transaction");
+    }
+    if (data.success) {
+      this.stage(tx, event, data);
+    }
+    tx.onComplete((error) => {
+      if (error !== null || !data.success) {
+        this.notify(event, { ...data, success: false });
+      }
+    });
+  }
   notify(event: string, data: Data = {}): void {
     if (!this.config.notify.includes(event) || !this.matches(data)) {
       return;
@@ -199,7 +255,7 @@ export class Webhooks {
       this.db.run("INSERT INTO jobs VALUES(?,?,?,0,?)", [
         crypto.randomUUID(),
         event,
-        JSON.stringify(data),
+        this.payload(data),
         this.now(),
       ]);
     } catch {
@@ -262,6 +318,19 @@ export class Webhooks {
         : "collection" in subject
           ? this.record(subject)
           : { collectionId: subject.id };
+    if (
+      phase === "Create" ||
+      phase === "Validate" ||
+      phase === "CreateExecute" ||
+      phase === "AfterCreateError"
+    ) {
+      if ("recordId" in data) {
+        delete data.recordId;
+      }
+      if (family === "Collection") {
+        delete data.collectionId;
+      }
+    }
     const emit = (suffix: string) => {
       this.notify("onModel" + suffix, data);
       if (family !== "Model") {
@@ -274,10 +343,34 @@ export class Webhooks {
     while (tx?.isForAuxDB) {
       tx = tx.parent.txInfo();
     }
+    if (phase.endsWith("Success")) {
+      if (!tx) {
+        throw new Error("Write success requires an active data transaction");
+      }
+      this.stage(tx, "onModel" + phase, data);
+      if (family !== "Model") {
+        this.stage(tx, "on" + family + phase, data);
+      }
+      return;
+    }
     if (tx) {
-      tx.onComplete((error) => emit(error === null ? phase : phase.replace("Success", "Error")));
+      tx.onComplete(() => emit(phase));
     } else {
       emit(phase);
+    }
+  }
+  rollback(db: Databases, subject: Row | Collection | string, phase: string) {
+    let tx = db.txInfo();
+    while (tx?.isForAuxDB) {
+      tx = tx.parent.txInfo();
+    }
+    const parent = tx?.parent;
+    if (tx && parent) {
+      tx.onComplete((error) => {
+        if (error !== null) {
+          this.model(parent, subject, phase);
+        }
+      });
     }
   }
   start(): void {

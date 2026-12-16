@@ -115,6 +115,7 @@ export function deleteCollection(app: CollectionsApp, collection: Collection): v
       refsOnCollectionDeleteExecute(txApp, collection, (refApp) => {
         refApp.databases.webhooks?.model(refApp.databases, collection, "DeleteExecute");
         withDriverErrors(() => deleteModel(refApp.databases, collectionRow(collection)));
+        refApp.databases.webhooks?.model(refApp.databases, collection, "AfterDeleteSuccess");
       });
     });
   } catch (error) {
@@ -123,7 +124,7 @@ export function deleteCollection(app: CollectionsApp, collection: Collection): v
     throw error;
   }
 
-  app.databases.webhooks?.model(app.databases, collection, "AfterDeleteSuccess");
+  app.databases.webhooks?.rollback(app.databases, collection, "AfterDeleteError");
   afterTransactionError(app, () => {});
 
   // OnCollectionAfterDeleteSuccess' notify (priority 999)
@@ -207,6 +208,7 @@ function save(app: CollectionsApp, collection: Collection, withValidations: bool
     onCollectionSaveExecute(app, collection, (txApp) => {
       txApp.databases.webhooks?.model(txApp.databases, collection, op + "Execute");
       withDriverErrors(() => saveNoValidate(txApp.databases, collectionRow(collection)));
+      txApp.databases.webhooks?.model(txApp.databases, collection, "After" + op + "Success");
     });
 
     // update existing rate limit rules on collection rename
@@ -237,7 +239,7 @@ function save(app: CollectionsApp, collection: Collection, withValidations: bool
     throw error;
   }
 
-  app.databases.webhooks?.model(app.databases, collection, "After" + op + "Success");
+  app.databases.webhooks?.rollback(app.databases, collection, "After" + op + "Error");
   // OnCollectionAfterCreateSuccess/UpdateSuccess' notify (priority 999)
   notifyAfterSave(app.databases, app.notify, "collections");
 

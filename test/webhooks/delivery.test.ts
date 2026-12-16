@@ -1,3 +1,20 @@
+import { runCli } from "@/cli/root";
+import { fixtureCopy, waitFor } from "@test/notify/support";
+import { freePort } from "@test/support/executable";
+import { createBackup } from "@/backups/create";
+import { restoreBackup } from "@/backups/restore";
+import {
+  sendRecordAuthAlert,
+  sendRecordOTP,
+  sendRecordVerification,
+  sendRecordPasswordReset,
+  sendRecordChangeEmail,
+} from "@/mail/mails/record";
+import { routes, policies } from "@/webhooks/events";
+import { saveRecordSync } from "@/records/record-save";
+import { copyFileSync } from "node:fs";
+import { findAllRecords } from "@/records/record-query";
+import { superuserToken } from "@test/scenarios/record-crud";
 import { newBaseCollection } from "@/collections/collection-model";
 import { saveCollection, deleteCollection } from "@/collections/collection-save";
 import { reloadSettings } from "@/settings/settings-query";
@@ -36,7 +53,7 @@ interface Envelope {
   event: string;
   timestamp: number;
   appId: string;
-  data: { recordId?: string; collectionId?: string; fields?: object };
+  data: { success?: boolean; recordId?: string; collectionId?: string; fields?: object };
 }
 let received: Array<Envelope>;
 function open(
@@ -297,4 +314,343 @@ test("an inner auxiliary commit cannot confirm a rolled back data write", async 
   ).toThrow("outer rollback");
   await hooks.drain();
   expect(received.map((m) => m.event)).toEqual(["onRecordAfterCreateError"]);
+});
+
+function policy(decide: (e: Envelope) => boolean): Post {
+  return async (_url, _ip, raw, signature) => {
+    if (sign(key, raw) !== signature) {
+      throw new Error("signature");
+    }
+    const e = JSON.parse(raw) as Envelope;
+    received.push(e);
+    const body = Buffer.from(JSON.stringify({ id: e.id, allow: decide(e) }));
+    return { body, signature: sign(key, body) };
+  };
+}
+
+for (const allow of [true, false]) {
+  test("CRUD admission is charged once before policy, allow=" + String(allow), async () => {
+    app.settings.RateLimits.Enabled = true;
+    app.settings.RateLimits.Rules = [
+      { Label: "demo2:list", Duration: 60, MaxRequests: 1, Audience: "" },
+    ];
+    open(
+      { policy: ["onRecordsListRequest"] },
+      policy(() => allow),
+    );
+    const mux = newRouter(app).buildMux();
+    for (const status of [allow ? 200 : 403, 429, 429]) {
+      expect((await serveTest(mux, { target: "/api/collections/demo2/records" })).status).toBe(
+        status,
+      );
+    }
+    expect(received.length).toBe(1);
+  });
+}
+
+test("unvalidated record IDs never enter attempted or failed events", async () => {
+  const hooks = open({
+    notify: ["onRecordCreate", "onRecordValidate", "onRecordAfterCreateError", created],
+  });
+  const res = await serveTest(newRouter(app).buildMux(), {
+    method: "POST",
+    target: "/api/collections/demo2/records",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: "x".repeat(140_000), title: "invalid" }),
+  });
+  expect(res.status).toBe(400);
+  await hooks.drain();
+  expect(received.map((m) => m.event)).toEqual([
+    "onRecordCreate",
+    "onRecordValidate",
+    "onRecordAfterCreateError",
+  ]);
+  for (const event of received) {
+    expect(event.data.recordId).toBeUndefined();
+  }
+});
+
+test("view, file, update and delete policies distinguish bounded record targets", async () => {
+  const rows = findAllRecords(app, "demo2").slice(0, 2);
+  const first = rows[0]?.id;
+  open(
+    {
+      policy: [
+        "onRecordViewRequest",
+        "onRecordUpdateRequest",
+        "onRecordDeleteRequest",
+        "onFileDownloadRequest",
+      ],
+    },
+    policy((m) => m.data.recordId === first && m.event === "onRecordViewRequest"),
+  );
+  const mux = newRouter(app).buildMux();
+  for (const row of rows) {
+    for (const method of ["GET", "PATCH", "DELETE"]) {
+      const res = await serveTest(mux, {
+        method,
+        target: "/api/collections/demo2/records/" + row.id,
+        headers: { Authorization: superuserToken },
+      });
+      expect(res.status).toBe(method === "GET" && row.id === first ? 200 : 403);
+    }
+    await serveTest(mux, { target: "/api/files/demo2/" + row.id + "/test" });
+  }
+  expect(received.map((m) => m.data.recordId)).toEqual(
+    rows.flatMap((r) => [r.id, r.id, r.id, r.id]),
+  );
+  expect(received.length).toBe(8);
+});
+
+test("interrupted pending success is quarantined until explicit confirmation", async () => {
+  const hooks = open();
+  const copy = mkdtempSync(join(tmpdir(), "snapshot-"));
+  try {
+    const row = newRecord(findCollectionByNameOrId(app, "demo2"));
+    runInTransaction(app.databases, (databases) => {
+      saveRecordNoValidateSync({ ...app, databases }, row);
+      copyFileSync(join(directory, "queue.db"), join(copy, "queue.db"));
+    });
+    await hooks.drain();
+    const original = received[0]?.id ?? "";
+    expect(original.length).toBe(36);
+    await hooks.close();
+    app.databases.webhooks = undefined;
+    copyFileSync(join(copy, "queue.db"), join(directory, "queue.db"));
+    received = [];
+    const recovered = open();
+    await recovered.drain();
+    expect(received).toEqual([]);
+    const status = Bun.spawnSync([process.execPath, "scripts/webhooks.ts", directory, "status"]);
+    expect(status.stdout.toString()).toContain(original);
+    await recovered.close();
+    app.databases.webhooks = undefined;
+    expect(
+      Bun.spawnSync([process.execPath, "scripts/webhooks.ts", directory, "confirm", original])
+        .exitCode,
+    ).toBe(0);
+    await open().drain();
+    expect(received.map((e) => e.id)).toEqual([original]);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});
+
+test("batch synthetic notifications wait for commit or rollback", async () => {
+  const hooks = open({
+    notify: ["onRecordCreateRequest", "onRecordUpdateRequest", "onRecordDeleteRequest"],
+  });
+  app.settings.Batch.Enabled = true;
+  app.settings.Batch.MaxRequests = 10;
+  const mux = newRouter(app).buildMux();
+  const url = "/api/collections/demo2/records";
+  const id = "sampleid0000001";
+  const create = { url, method: "POST", body: { id, title: "new" } };
+  const update = { url: url + "/" + id, method: "PATCH", body: { title: "updated" } };
+  const remove = { url: url + "/" + id, method: "DELETE" };
+  for (const requests of [
+    [create, update, remove],
+    [create, create],
+  ]) {
+    const res = await serveTest(mux, {
+      method: "POST",
+      target: "/api/batch",
+      headers: { "Content-Type": "application/json", Authorization: superuserToken },
+      body: JSON.stringify({ requests }),
+    });
+    expect(res.status).toBe(requests.length === 3 ? 200 : 400);
+  }
+  await hooks.drain();
+  expect(received.map((e) => [e.event, e.data.success])).toEqual([
+    ["onRecordCreateRequest", true],
+    ["onRecordUpdateRequest", true],
+    ["onRecordDeleteRequest", true],
+    ["onRecordCreateRequest", false],
+    ["onRecordCreateRequest", false],
+  ]);
+});
+
+test("every registered request passes through its matching signed policy", async () => {
+  const hooks = open(
+    { notify: [], policy: [...routes.values()] },
+    policy(() => false),
+  );
+  const mux = newRouter(app).buildMux();
+  for (const [pattern, name] of routes) {
+    if (name === "onBatchRequest") {
+      continue;
+    }
+    const target = pattern
+      .slice(pattern.indexOf(" ") + 1)
+      .replace("{collection}", "_superusers")
+      .replaceAll(/\{\w+\}/g, "target123456789");
+    const method = pattern.split(" ")[0] ?? "GET";
+    const res = await serveTest(mux, {
+      method,
+      target,
+      headers: { Authorization: superuserToken },
+    });
+    await res.body?.cancel();
+    expect([name, res.status, received.at(-1)?.event]).toEqual([name, 403, name]);
+  }
+  await hooks.close();
+  open(
+    { policy: ["onBatchRequest"] },
+    policy(() => false),
+  );
+  app.settings.Batch.Enabled = true;
+  app.settings.Batch.MaxRequests = 10;
+  const res = await serveTest(mux, {
+    method: "POST",
+    target: "/api/batch",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      requests: [
+        { method: "POST", url: "/api/collections/demo2/records", body: { title: "example" } },
+      ],
+    }),
+  });
+  expect(res.status).toBe(403);
+  expect(received.at(-1)?.event).toBe("onBatchRequest");
+});
+
+test("signed backup and mail vetoes precede all external work", async () => {
+  const names = [...policies].filter((n) => /^on(Backup|Mailer)/.test(n));
+  open(
+    { policy: names },
+    policy(() => false),
+  );
+  const row = findAllRecords(app, "users")[0];
+  if (!row) {
+    throw new Error("Missing user");
+  }
+  for (const request of [
+    () => createBackup(app, "test.zip"),
+    () => restoreBackup(app, "test.zip"),
+    () => sendRecordAuthAlert(app, row, "secret"),
+    () => sendRecordOTP(app, row, "secret", "pass"),
+    () => sendRecordVerification(app, row),
+    () => sendRecordPasswordReset(app, row),
+    () => sendRecordChangeEmail(app, row, "private@example.invalid"),
+    () =>
+      app
+        .newMailClient()
+        .send({ from: { name: "", address: "" }, to: [], subject: "secret", html: "secret" }),
+  ]) {
+    expect(request()).rejects.toThrow("Webhook policy refused");
+  }
+  expect(received.map((e) => e.event).toSorted()).toEqual(names.toSorted());
+  expect(JSON.stringify(received)).not.toMatch(/secret|private|pass/);
+});
+
+test("lifecycle observations survive graceful serve shutdown", async () => {
+  const dataDir = fixtureCopy();
+  const port = await freePort();
+  const shutdown = new AbortController();
+  const notify = ["onBootstrap", "onTerminate", "onBootstrapClear"];
+  writeFileSync(join(directory, "config.json"), JSON.stringify({ ...config, notify }));
+  const send = policy(() => true);
+  const finished = runCli({
+    args: ["serve", "--http", "127.0.0.1:" + String(port), "--dir", dataDir, "--automigrate=false"],
+    argv0: "iglo-base",
+    cwd: directory,
+    isCompiled: true,
+    out: { stdout: () => {}, stderr: () => {}, now: () => new Date(), color: false },
+    shutdown: shutdown.signal,
+    getenv: (name) => (name === "IGLO_WEBHOOK_DIR" ? directory : name === "SIGNING_KEY" ? key : ""),
+    webhookPost: send,
+  });
+  try {
+    await waitFor("server", async () => {
+      try {
+        return (await fetch("http://127.0.0.1:" + String(port) + "/api/health")).ok || undefined;
+      } catch {
+        return undefined;
+      }
+    });
+  } finally {
+    shutdown.abort();
+    expect(await finished).toBe(0);
+  }
+  const hooks = Webhooks.open(
+    directory,
+    dataDir,
+    () => key,
+    app.clock,
+    () => {},
+    send,
+  );
+  try {
+    await hooks.drain();
+    expect(received.map((e) => e.event)).toEqual(notify);
+  } finally {
+    await hooks.close();
+  }
+});
+
+test("every dynamic model boundary fires through real commits and outer rollbacks", async () => {
+  const names = [...events].filter(
+    (n) =>
+      /^on(Model|Collection|Record)(Validate|After|Create|Update|Delete)/.test(n) &&
+      !n.endsWith("Request"),
+  );
+  expect(names.length).toBe(39);
+  const hooks = open({ notify: [...names, "onRecordEnrich"] });
+  await serveTest(newRouter(app).buildMux(), { target: "/api/collections/demo2/records" });
+  for (const op of ["create", "update", "delete"]) {
+    for (const abort of [true, false]) {
+      const submit = () =>
+        runInTransaction(app.databases, (databases) => {
+          const tx = { ...app, databases };
+          const c =
+            op === "create"
+              ? newBaseCollection("hook_matrix")
+              : findCollectionByNameOrId(tx, "hook_matrix");
+          const r =
+            op === "create"
+              ? newRecord(findCollectionByNameOrId(tx, "demo2"))
+              : findAllRecords(tx, "demo2").find((row) => row.id === "sampleid0000001");
+          if (!r) {
+            throw new Error("Missing record");
+          }
+          if (op === "delete") {
+            deleteRecordSync(tx, r);
+            deleteCollection(tx, c);
+          } else {
+            r.id = "sampleid0000001";
+            r.set("title", op);
+            saveRecordSync(tx, r);
+            saveCollection(tx, c);
+          }
+          if (abort) {
+            throw new Error("test rollback");
+          }
+        });
+      if (abort) {
+        expect(submit).toThrow("test rollback");
+      } else {
+        submit();
+      }
+      await hooks.drain();
+    }
+  }
+  expect([...new Set(received.map((e) => e.event))].toSorted()).toEqual(
+    [...names, "onRecordEnrich"].toSorted(),
+  );
+}, 20_000);
+
+test("rate-limited CRUD requests do not enqueue observations", async () => {
+  app.settings.RateLimits.Enabled = true;
+  app.settings.RateLimits.Rules = [
+    { Label: "demo2:list", Duration: 60, MaxRequests: 1, Audience: "" },
+  ];
+  const hooks = open({ notify: ["onRecordsListRequest"] });
+  const mux = newRouter(app).buildMux();
+  for (const status of [200, 429]) {
+    expect((await serveTest(mux, { target: "/api/collections/demo2/records" })).status).toBe(
+      status,
+    );
+  }
+  await hooks.drain();
+  expect(received.map((m) => m.data.success)).toEqual([true]);
 });

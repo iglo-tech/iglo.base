@@ -61,6 +61,7 @@ import type { FileField } from "@/fields/file";
 import { FieldTypeFile } from "@/fields/file";
 import { preUploadFiles } from "@/files/pre-upload";
 import type { UploadTarget } from "@/files/pre-upload";
+import { checkRecordRateLimit, recordAdmissionKey } from "@/middlewares/rate-limit";
 import { applyBodyLimit } from "@/middlewares/body-limit";
 import { DefaultBodyLimitMiddlewareId } from "@/middlewares/middlewares";
 import { findRecordById } from "@/records/record-query";
@@ -274,6 +275,9 @@ async function batchTransaction(e: RequestEvent): Promise<HandlerResult> {
     return e.badRequestError("Invalid batch request data.", validationErr);
   }
 
+  if (e.app.databases.webhooks && !(await e.app.databases.webhooks.allow("onBatchRequest"))) {
+    return e.forbiddenError("", null);
+  }
   const items: Array<PreparedItem> = [];
   for (const ir of requests) {
     items.push(await prepareItem(e, ir as InternalRequest));
@@ -569,6 +573,17 @@ function appendFormValue(form: Values, key: string, value: string): void {
   }
 }
 
+export function checkSignupRate(base: RequestEvent, item: PreparedItem, collection: Collection) {
+  if (!item.request) {
+    return base.badRequestError("", null);
+  }
+  const event = newItemEvent(base.app, base, item.request, item.infoContext);
+  const error = checkRecordRateLimit(event, collection, "create");
+  if (!error) {
+    base.set(recordAdmissionKey(collection.id, "create"), item.request);
+  }
+  return error;
+}
 function newItemEvent(
   app: App,
   base: RequestEvent,
@@ -677,6 +692,13 @@ function failItem(index: number, err: Error): Errors {
   });
 }
 
+function findCollectionId(app: App, name: string) {
+  try {
+    return findCachedCollectionByNameOrId(app, name).id;
+  } catch {
+    return "";
+  }
+}
 // wrapIO takes the place of upstream's optFinalizer: it sees the handler's reads and writes
 export function processInternalRequest(
   txApp: App,
@@ -698,6 +720,25 @@ export function processInternalRequest(
 
   const out: ItemOutcome = {};
   runSync(collectResult(handler(event, wrapIO(txRecordIO(requestInfo, ir.files))), out));
+  const hooks = txApp.databases.webhooks;
+  if (hooks) {
+    const collectionId = findCollectionId(txApp, action.collection);
+    const operation =
+      handler === recordCreate ? "create" : handler === recordUpdate ? "update" : "delete";
+    if (event.get(recordAdmissionKey(collectionId, operation)) === request) {
+      const name =
+        handler === recordCreate
+          ? "onRecordCreateRequest"
+          : handler === recordUpdate
+            ? "onRecordUpdateRequest"
+            : "onRecordDeleteRequest";
+      hooks.synthetic(txApp.databases, name, {
+        collectionId,
+        recordId: request.pathValue("id") || undefined,
+        success: !(out.value instanceof Error) && event.response.status() < 400,
+      });
+    }
+  }
   if (out.value instanceof Error) {
     return out.value;
   }

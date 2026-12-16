@@ -1,8 +1,16 @@
 import type { RequestEvent } from "@/app/event-request";
 import { findCachedCollectionByNameOrId } from "@/collections/collection-query";
 import type { Handler } from "@/server/handler";
+import { checkRecordRateLimit } from "@/middlewares/rate-limit";
 import { routes } from "@/webhooks/events";
 
+const actions = new Map([
+  ["onRecordsListRequest", "list"],
+  ["onRecordViewRequest", "view"],
+  ["onRecordCreateRequest", "create"],
+  ["onRecordUpdateRequest", "update"],
+  ["onRecordDeleteRequest", "delete"],
+]);
 export function webhookRequest(): Handler<RequestEvent> {
   return {
     priority: 10_000,
@@ -30,6 +38,13 @@ export function webhookRequest(): Handler<RequestEvent> {
           return e.next();
         }
       }
+      const action = actions.get(event);
+      if (collection && action) {
+        const error = checkRecordRateLimit(e, collection, action);
+        if (error) {
+          return error;
+        }
+      }
       let data: Parameters<typeof hooks.allow>[1] = collection
         ? { collectionId: collection.id }
         : {};
@@ -44,7 +59,17 @@ export function webhookRequest(): Handler<RequestEvent> {
         }
         data = hooks.projection(collection, info.body);
       }
-      if (!(await hooks.allow(event, data))) {
+      const target = e.request.pathValue("id") || e.request.pathValue("recordId");
+      if (target) {
+        if (!/^\w{1,100}$/.test(target)) {
+          return e.notFoundError("", null);
+        }
+        data.recordId = target;
+      }
+      if (event !== "onBatchRequest" && !(await hooks.allow(event, data))) {
+        return e.forbiddenError("", null);
+      }
+      if (collection && findCachedCollectionByNameOrId(e.app, name).id !== collection.id) {
         return e.forbiddenError("", null);
       }
       const result = await e.next();
