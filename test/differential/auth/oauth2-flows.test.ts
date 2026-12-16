@@ -59,7 +59,11 @@ function fixtureCopy(): string {
 }
 
 const start = (kind: Kind, dataDir: string): Promise<Server> =>
-  kind === "upstream" ? startUpstream({ dataDir }) : startServer([], dataDir);
+  kind === "upstream"
+    ? startUpstream({ dataDir })
+    : startServer([], dataDir, undefined, undefined, {
+        IGLO_OAUTH2_UPSTREAM_COMPAT: "_pb_users_auth_",
+      });
 
 async function api(
   server: Server,

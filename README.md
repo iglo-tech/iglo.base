@@ -2,7 +2,7 @@
 
 **A self-hosted backend in one file: database, auth, file storage, realtime and an admin dashboard. Built on Bun and SQLite, and a drop-in replacement for [PocketBase](https://pocketbase.io) v0.42.3.**
 
-Your existing PocketBase apps, SDKs and `pb_data` work unchanged. If you change your mind, PocketBase opens the same data again.
+Existing PocketBase SDKs and `pb_data` work with iglo.base. Before upgrading OAuth2, review [server-managed sign-in and the new defaults for client signup fields and unverified accounts](docs/oauth2.md). If you change your mind, PocketBase opens the same data again.
 
 [Download](https://github.com/iglo-tech/iglo.base/releases/latest) · [Docker image](#docker) · [Operations guide](docs/operations.md) · [Move from PocketBase](docs/cutover.md) · [Differences](docs/differences.md) · [Why iglo.base?](docs/why-iglo-base.md)
 

@@ -111,7 +111,7 @@ export class Microsoft extends BaseProvider {
     // from a trusted source, usually from a direct TLS communication with the provider)
     validateClaims(claims, this.clock, {
       verifyIat: true,
-      leewaySeconds: idTokenLeewaySeconds(),
+      leewaySeconds: idTokenLeewaySeconds(this.idTokenLeeway),
       parserPrefix: false,
     });
 

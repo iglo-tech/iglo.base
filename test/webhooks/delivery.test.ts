@@ -485,12 +485,20 @@ test("every registered request passes through its matching signed policy", async
       .replace("{collection}", "_superusers")
       .replaceAll(/\{\w+\}/g, "target123456789");
     const method = pattern.split(" ")[0] ?? "GET";
+    const previous = received.length;
     const res = await serveTest(mux, {
       method,
       target,
       headers: { Authorization: superuserToken },
     });
     await res.body?.cancel();
+    if (pattern.endsWith("/oauth2/callback")) {
+      // Only registered with a managed provider. The signed veto on the
+      // enabled route is exercised by the combined OAuth migration fixture.
+      expect(res.status).toBe(404);
+      expect(received).toHaveLength(previous);
+      continue;
+    }
     expect([name, res.status, received.at(-1)?.event]).toEqual([name, 403, name]);
   }
   await hooks.close();

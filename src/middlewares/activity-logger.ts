@@ -124,8 +124,14 @@ function logRequest(event: RequestEvent, result: HandlerResult): void {
 
   const request = event.request;
   const method = cutStr(request.method.toUpperCase(), 50);
+  // The limiter or auth middleware may reject a callback before its handler runs.
+  const callback =
+    request.pattern === "GET /api/collections/{collection}/oauth2/callback" ||
+    /^\/api\/collections\/[^/]+\/oauth2\/callback\/?$/.test(request.path);
   const requestUri = cutStr(
-    request.rawQuery === "" ? request.escapedPath : `${request.escapedPath}?${request.rawQuery}`,
+    callback || request.rawQuery === ""
+      ? request.escapedPath
+      : `${request.escapedPath}?${request.rawQuery}`,
     3000,
   );
 
@@ -133,7 +139,7 @@ function logRequest(event: RequestEvent, result: HandlerResult): void {
     type: "request",
     url: requestUri,
     method,
-    referer: cutStr(request.headers.get("Referer") ?? "", 2000),
+    referer: callback ? "" : cutStr(request.headers.get("Referer") ?? "", 2000),
     userAgent: cutStr(request.headers.get("User-Agent") ?? "", 2000),
   };
 

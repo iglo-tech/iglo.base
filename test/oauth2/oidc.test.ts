@@ -3,7 +3,7 @@
 // PB_ID_TOKEN_LEEWAY, which the servers read once.
 // test/differential/auth/oauth2-cases.ts runs the same checks on both servers.
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { OIDC } from "@/oauth2/oidc";
 import { Token } from "@/oauth2/token";
@@ -23,16 +23,13 @@ function idToken(claims: JsonObject): Token {
   return new Token({ accessToken: "abc", raw: { id_token: jwt } });
 }
 
-function provider(): OIDC {
+function provider(leeway = ""): OIDC {
   const p = new OIDC();
   p.clientId = "client";
   p.clock = clock;
+  p.idTokenLeeway = leeway;
   return p;
 }
-
-afterEach(() => {
-  delete process.env["PB_ID_TOKEN_LEEWAY"];
-});
 
 describe("the id_token leeway", () => {
   test("5 minutes by default", async () => {
@@ -49,23 +46,25 @@ describe("the id_token leeway", () => {
   });
 
   test("PB_ID_TOKEN_LEEWAY sets it", async () => {
-    process.env["PB_ID_TOKEN_LEEWAY"] = "10";
     await Promise.resolve(
-      expect(provider().fetchAuthUser(idToken({ exp: nowSeconds - 9 }))).resolves.toMatchObject({
-        id: "abc",
-      }),
+      expect(provider("10").fetchAuthUser(idToken({ exp: nowSeconds - 9 }))).resolves.toMatchObject(
+        {
+          id: "abc",
+        },
+      ),
     );
     await Promise.resolve(
-      expect(provider().fetchAuthUser(idToken({ exp: nowSeconds - 11 }))).rejects.toThrow(
+      expect(provider("10").fetchAuthUser(idToken({ exp: nowSeconds - 11 }))).rejects.toThrow(
         "token is expired",
       ),
     );
   });
 
   test("an invalid PB_ID_TOKEN_LEEWAY keeps the default", async () => {
-    process.env["PB_ID_TOKEN_LEEWAY"] = "soon";
     await Promise.resolve(
-      expect(provider().fetchAuthUser(idToken({ exp: nowSeconds - 299 }))).resolves.toMatchObject({
+      expect(
+        provider("soon").fetchAuthUser(idToken({ exp: nowSeconds - 299 })),
+      ).resolves.toMatchObject({
         id: "abc",
       }),
     );

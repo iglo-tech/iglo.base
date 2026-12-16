@@ -319,6 +319,24 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
     });
   }
 
+  /** Start server-managed OAuth2 in a same-origin browser. Navigate to the returned URL. */
+  async startOAuth2(): Promise<{ url: string }> {
+    return this.client.send(this.baseCollectionPath + "/oauth2/start", {
+      method: "POST",
+      headers: { Authorization: "" },
+      credentials: "same-origin",
+    });
+  }
+
+  /** Redeem the callback cookie once and update the auth store. */
+  async finishOAuth2<T = M>(): Promise<RecordAuthResponse<T>> {
+    const result = await this.client.send<LooseObject>(
+      this.baseCollectionPath + "/oauth2/session",
+      { method: "POST", headers: { Authorization: "" }, credentials: "same-origin" },
+    );
+    return this.authResponse<T>(result);
+  }
+
   /**
    * Returns all available collection auth methods.
    *
