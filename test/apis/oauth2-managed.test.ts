@@ -70,7 +70,12 @@ class BrowserCookies {
 
 async function fixture(
   appId: string,
-  options: { registration?: boolean; authRule?: string; limited?: boolean } = {},
+  options: {
+    registration?: boolean;
+    timeoutMs?: number;
+    authRule?: string;
+    limited?: boolean;
+  } = {},
 ) {
   const dataDir = tempDir();
   copyDataDir(fixtureDir, dataDir);
@@ -274,7 +279,7 @@ async function fixture(
     requiredChanges: ["prepaidLimit", "customClaims", ...grantFields],
     endpoint: receiver.url.href,
     secretEnv: "POLICY_KEY",
-    timeoutMs: 1000,
+    timeoutMs: options.timeoutMs ?? 10_000,
   };
   if (options.limited) {
     setRateLimits(dataDir, [{ label: "users:authWithOAuth2", duration: 60, maxRequests: 1 }]);
@@ -452,6 +457,7 @@ test("YCD and Comments Tools managed OAuth2 with locked records and independent 
       consent.headers.get("location") + "&returnPath=https://evil.example&countryCode=forged",
       { redirect: "manual", headers: { cookie: binding } },
     );
+    expect(callback.status, "CT callback after " + ct.calls.length + " policy requests").toBe(303);
     expect(callback.headers.get("location")).toBe(ct.origin + "/signed-in");
     binding = cookie(callback, "session");
     const other = await users.finishOAuth2();
@@ -497,7 +503,6 @@ test("YCD and Comments Tools managed OAuth2 with locked records and independent 
       "missing@example.com",
       "replay@example.com",
       "rollback@example.com",
-      "timeout@example.com",
     ]) {
       const response = await (await ycd.begin(address)).callback();
       expect(response.status, address).toBe(403);
@@ -595,6 +600,24 @@ test("managed OAuth commits YCD registration before session handoff and retries 
     await Promise.all([ct.close(), ycd.close()]);
   }
 }, 120_000);
+
+test("a stalled signup policy leaves no account, link or handoff", async () => {
+  const app = await fixture("YCD", { timeoutMs: 1000 });
+  try {
+    const snapshot = () => ({
+      accounts: queryRows(app.dataDir, "SELECT id FROM users ORDER BY id"),
+      links: queryRows(app.dataDir, "SELECT id FROM _externalAuths ORDER BY id"),
+    });
+    const before = snapshot();
+    const response = await (await app.begin("timeout@example.com")).callback();
+    expect(app.calls.at(-1)?.data.email).toBe("timeout@example.com");
+    expect(response.status).toBe(403);
+    expect(cookie(response, "session")).toBe("");
+    expect(snapshot()).toEqual(before);
+  } finally {
+    await app.close();
+  }
+}, 60_000);
 
 test("managed OAuth uses the initiating POST for method and header rules, even before redemption", async () => {
   const app = await fixture("rules", {
