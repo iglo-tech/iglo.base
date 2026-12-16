@@ -13,7 +13,10 @@
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { Webhooks } from "@/webhooks/delivery";
+import { sign as signWebhook } from "@/webhooks/wire";
+import { existsSync, readdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { newRouter } from "@/apis/base";
@@ -451,5 +454,61 @@ test("the Apple name from the redirect reaches the auth response", async () => {
     ]);
   } finally {
     stub.restore();
+  }
+});
+
+test("only the configured brand emits the committed OAuth registration, once", async () => {
+  useProvider("oidc");
+  const directory = mkdtempSync(join(tmpdir(), "registration-"));
+  const collectionId = findCollectionByNameOrId(app, "users").id;
+  const messages: Array<JsonObject> = [];
+  const secret = crypto.randomUUID();
+  writeFileSync(
+    join(directory, "config.json"),
+    JSON.stringify({
+      appId: "brand",
+      collectionId,
+      ip: "93.184.216.34",
+      url: "https://hooks.example.invalid/events",
+      secretEnv: "SIGNING_KEY",
+      notify: ["onRecordAfterCreateSuccess"],
+      policy: [],
+    }),
+  );
+  const hooks = Webhooks.open(
+    directory,
+    app.dataDir,
+    () => secret,
+    app.clock,
+    (message) => app.logger.error(message),
+    async (_url, _ip, body, signature) => {
+      if (signWebhook(secret, body) !== signature) {
+        throw new Error("signature");
+      }
+      messages.push(JSON.parse(body) as JsonObject);
+      return { body: Buffer.alloc(0) };
+    },
+  );
+  const other = await openFixtureApp();
+  const first = app;
+  try {
+    app.databases.webhooks = hooks;
+    const result = await signIn(options(oauth2User()), { provider: "oidc" });
+    expect(result.status).toBe(200);
+    const record = result.json["record"] as JsonObject;
+    expect((await signIn(options(oauth2User()), { provider: "oidc" })).status).toBe(200);
+    app = other;
+    useProvider("oidc");
+    expect((await signIn(options(oauth2User()), { provider: "oidc" })).status).toBe(200);
+    await hooks.drain();
+    expect(messages.length).toBe(1);
+    expect(messages[0]?.["data"]).toEqual({ collectionId, recordId: String(record["id"]) });
+    expect(messages[0]).toMatchObject({ appId: "brand", event: "onRecordAfterCreateSuccess" });
+  } finally {
+    app = first;
+    app.databases.webhooks = undefined;
+    await other.cleanup();
+    await hooks.close();
+    rmSync(directory, { recursive: true, force: true });
   }
 });

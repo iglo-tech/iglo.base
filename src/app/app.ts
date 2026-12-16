@@ -152,7 +152,19 @@ export function newApp(config: AppConfig): App {
       getenv,
       logger: config.logger,
     }),
-    newMailClient: () => newMailClient(settings, config.clock, getenv),
+    newMailClient: () => {
+      const client = newMailClient(settings, config.clock, getenv);
+      const hooks = config.databases.webhooks;
+      if (!hooks) {
+        return client;
+      }
+      return {
+        async send(message: Parameters<Mailer["send"]>[0]) {
+          await hooks.before("onMailerSend");
+          await client.send(message);
+        },
+      };
+    },
     thumbs: new ThumbPool({ getenv }),
     subscriptionsBroker: new Broker(),
     cron: new Cron({

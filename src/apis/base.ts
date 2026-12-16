@@ -5,6 +5,7 @@
 // Every route and middleware is bound here; there is no other registration
 // path (AGENTS.md "No extension surface").
 
+import { webhookRequest } from "@/webhooks/request";
 import type { App } from "@/app/app";
 import { RequestEvent } from "@/app/event-request";
 import { bindBackupApi } from "@/apis/backup";
@@ -66,6 +67,9 @@ export function newRouter(app: App, options: RouterOptions = {}): Router<Request
   pbRouter.bind(rateLimit());
   pbRouter.bind(loadAuthToken());
   pbRouter.bind(rejectUnknownToken());
+  if (app.databases.webhooks) {
+    pbRouter.bind(webhookRequest());
+  }
   pbRouter.bind(superuserIPsWhitelist());
   pbRouter.bind(securityHeaders());
   pbRouter.bind(bodyLimit()); // BodyLimit(DefaultMaxBodySize)

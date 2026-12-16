@@ -146,6 +146,14 @@ export async function recordAuthResponse(
     );
   }
 
+  const hooks = e.app.databases.webhooks;
+  if (hooks) {
+    const data = { collectionId: authRecord.collection().id, recordId: authRecord.id };
+    if (!(await hooks.allow("onRecordAuthRequest", data))) {
+      return e.forbiddenError("", null);
+    }
+    hooks.notify("onRecordAuthRequest", data);
+  }
   // the OnRecordAuthRequest default action
   if (e.written()) {
     return undefined;
@@ -171,6 +179,7 @@ export async function recordAuthResponse(
   const requestInfo = Object.assign(new RequestInfo(), originalRequestInfo);
   requestInfo.auth = authRecord;
 
+  hooks?.notify("onRecordEnrich", hooks.record(authRecord));
   // the OnRecordEnrich default action
   if (authRecord.isSuperuser()) {
     authRecord.unhide(...authRecord.collection().fields.fieldNames());
@@ -417,6 +426,12 @@ export async function enrichRecords(
 
   try {
     await defaultEnrichRecords(e.app, info, records, ...expands);
+    const hooks = e.app.databases.webhooks;
+    if (hooks) {
+      for (const record of records) {
+        hooks.notify("onRecordEnrich", hooks.record(record));
+      }
+    }
   } catch (error) {
     // not critical
     e.app.logger.warn("failed to apply default enriching", { error });

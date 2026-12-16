@@ -67,7 +67,9 @@ function runInTx(
   // execute all after event calls on transaction complete
   const txInfo = (txApp as Databases | null)?.txInfo() ?? null;
   if (txInfo !== null) {
-    const afterFuncErr = txInfo.runAfterFuncs(failed ? txErr : null);
+    const afterFuncErr = txInfo.runAfterFuncs(
+      failed ? (txErr ?? new Error("Transaction rolled back")) : null,
+    );
     if (afterFuncErr !== null) {
       throw failed ? new Errors([txErr, afterFuncErr]) : afterFuncErr;
     }

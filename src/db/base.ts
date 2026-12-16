@@ -20,6 +20,7 @@
 // connection, opened on first use). QueryTimeout (--queryTimeout) is the
 // deadline ModelQuery and AuxModelQuery give their queries (db.ts).
 
+import type { Webhooks } from "@/webhooks/delivery";
 import { join } from "node:path";
 
 import { defaultDBConnect, openReadOnly } from "@/db/connect";
@@ -64,6 +65,7 @@ export interface DatabasesConfig {
 }
 
 interface Shared {
+  webhooks?: Webhooks;
   readonly sleep: SleepFunc;
   readonly asyncSleep: AsyncSleepFunc;
   readonly now: NowFunc;
@@ -93,6 +95,12 @@ export class Databases {
     private readonly tx: TxAppInfo | null,
   ) {}
 
+  get webhooks(): Webhooks | undefined {
+    return this.shared.webhooks;
+  }
+  set webhooks(value: Webhooks | undefined) {
+    this.shared.webhooks = value;
+  }
   static open(config: DatabasesConfig): Databases {
     const connect = config.dbConnect ?? defaultDBConnect;
     const sleep = config.sleep ?? defaultSleep;

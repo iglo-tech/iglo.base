@@ -6,6 +6,8 @@ Your existing PocketBase apps, SDKs and `pb_data` work unchanged. If you change 
 
 [Download](https://github.com/iglo-tech/iglo.base/releases/latest) · [Docker image](#docker) · [Operations guide](docs/operations.md) · [Move from PocketBase](docs/cutover.md) · [Differences](docs/differences.md) · [Why iglo.base?](docs/why-iglo-base.md)
 
+[Signed webhooks](docs/design/15-webhooks.md) let operators require approval before selected requests and deliver notifications after commit. They are disabled by default and use a separate queue outside `pb_data`.
+
 ## Quick start
 
 1. Download the archive for your platform from the [latest release](https://github.com/iglo-tech/iglo.base/releases/latest) and unzip it.
@@ -116,7 +118,7 @@ To go back, stop iglo.base and start PocketBase v0.42.3 on the same directory. T
 
 iglo.base runs the same product with no extension surface. It does not have:
 
-- JavaScript hooks (`pb_hooks`), custom routes or Go framework mode. If you use hooks, stay on PocketBase.
+- JavaScript hooks (`pb_hooks`), custom routes or Go framework mode. See the [event matrix](docs/design/webhook-events.md) for what can move to an HTTPS receiver.
 - Dashboard extensions.
 - The `update` command. Download a new release, or pull a new image.
 - Built-in HTTPS (`--https`, `serve example.com`). Put a reverse proxy such as Caddy or nginx in front for TLS.

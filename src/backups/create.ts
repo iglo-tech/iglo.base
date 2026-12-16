@@ -289,6 +289,7 @@ export async function createBackup(app: App, name = ""): Promise<void> {
   app.store.set(StoreKeyActiveBackup, name);
 
   try {
+    await app.databases.webhooks?.before("onBackupCreate");
     const fsys = app.filesystem.newBackupsFilesystem();
     try {
       const backupName = name === "" ? generateBackupName(app, "pb_backup_") : name;

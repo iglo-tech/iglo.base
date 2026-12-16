@@ -40,6 +40,10 @@ export async function sendRecordAuthAlert(
   authRecord: Record,
   info: string,
 ): Promise<void> {
+  await app.databases.webhooks?.before("onMailerRecordAuthAlertSend", {
+    collectionId: authRecord.collection().id,
+    recordId: authRecord.id,
+  });
   const mailClient = app.newMailClient();
 
   info = escapeString(info);
@@ -61,6 +65,10 @@ export async function sendRecordOTP(
   otpId: string,
   pass: string,
 ): Promise<void> {
+  await app.databases.webhooks?.before("onMailerRecordOTPSend", {
+    collectionId: authRecord.collection().id,
+    recordId: authRecord.id,
+  });
   const mailClient = app.newMailClient();
 
   const [subject, body] = resolveEmailTemplate(
@@ -110,6 +118,10 @@ export async function sendRecordOTP(
 export async function sendRecordPasswordReset(app: App, authRecord: Record): Promise<void> {
   const token = newPasswordResetToken(authRecord, app.clock);
 
+  await app.databases.webhooks?.before("onMailerRecordPasswordResetSend", {
+    collectionId: authRecord.collection().id,
+    recordId: authRecord.id,
+  });
   const mailClient = app.newMailClient();
 
   const [subject, body] = resolveEmailTemplate(
@@ -135,6 +147,10 @@ export async function sendRecordPasswordReset(app: App, authRecord: Record): Pro
 export async function sendRecordVerification(app: App, authRecord: Record): Promise<void> {
   const token = newVerificationToken(authRecord, app.clock);
 
+  await app.databases.webhooks?.before("onMailerRecordVerificationSend", {
+    collectionId: authRecord.collection().id,
+    recordId: authRecord.id,
+  });
   const mailClient = app.newMailClient();
 
   const [subject, body] = resolveEmailTemplate(
@@ -156,6 +172,10 @@ export async function sendRecordChangeEmail(
 ): Promise<void> {
   const token = newEmailChangeToken(authRecord, newEmail, app.clock);
 
+  await app.databases.webhooks?.before("onMailerRecordEmailChangeSend", {
+    collectionId: authRecord.collection().id,
+    recordId: authRecord.id,
+  });
   const mailClient = app.newMailClient();
 
   const [subject, body] = resolveEmailTemplate(

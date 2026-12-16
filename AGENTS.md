@@ -19,7 +19,11 @@ These override convenience, style and performance. Read `docs/design/03-data-com
 1. **Data:** iglo.base opens a PocketBase v0.42.3 (or v0.40.x or v0.41.0, same format) `pb_data` directory without converting it, and leaves it in a state PocketBase v0.42.3 can open. Never add iglo-specific tables, columns, indexes, triggers, `_params` rows or `_migrations` rows. Never rewrite stored values into a different format.
 2. **API:** every endpoint, field, status code, error body, header and realtime message that PocketBase v0.42.3 exposes behaves the same for the requests real clients send. Match results, not implementations: port upstream logic where the result depends on it and use Bun and Web APIs elsewhere. Malformed or hand-crafted input must be handled safely but may get a different error (D26). The reference is the upstream binary, checked by the differential test suite. Deliberate differences are listed in `docs/design/04-api-compatibility.md` and nowhere else.
 
-## No extension surface
+## Signed webhooks
+
+Operator-configured HTTPS webhooks are supported under `serve` only. Read `docs/design/15-webhooks.md` before changing delivery. Keep policy I/O outside transactions, emit write success only after commit, and keep the queue out of `pb_data`. Never serialize raw models or secrets. Run `bun scripts/webhook-parity.ts` after upstream preparation and keep the runtime inventory test in the differential suite.
+
+## No embedded extension surface
 
 Do not add hooks, plugins, event buses for user code, an embedded JavaScript VM, custom route registration, dashboard extensions, a public library API or "escape hatch" configuration that runs user code. See `docs/design/01-scope.md` and decision D5. The one exception is JavaScript migrations in `pb_migrations` (D23), run by Bun with the bindings upstream gives migration files. TypeScript data migrations next to the schema file (D40, built on `develop`) are the same exception: migration files, run only when the schema is applied (at startup, or on a file change in development mode). Internal modules may call each other; that is not an extension API.
 

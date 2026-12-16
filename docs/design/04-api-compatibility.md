@@ -115,3 +115,7 @@ The JavaScript SDK's `pb.send()` for custom routes keeps working against routes 
 ## API documentation
 
 The dashboard's built-in API preview (`ui/src/apiPreview`) documents every endpoint and stays accurate, because the API does not change. The dashboard's documentation links point to iglo.base's own user documentation ([D17](10-decisions.md#d17-dashboard-branding-iglobase-only)); where it lives is an [open question](11-open-questions.md). Upstream's [Web APIs reference](https://pocketbase.io/docs/api-records/) for v0.40 describes the same API.
+
+## Operator-enabled webhook policy
+
+With [webhooks](15-webhooks.md) configured, the server refuses inbound requests carrying the webhook signature header. A denied or unavailable request policy gives 403, and enabling a record write request policy also blocks batch requests. Backup and mail policy failures follow the existing operation error paths. Delivery is disabled by default.

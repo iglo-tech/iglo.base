@@ -111,6 +111,7 @@ export async function reloadSettings(app: App): Promise<void> {
 //   - M4.4: reset the mailer client (NewMailClient reads the SMTP config).
 // The trusted proxy settings are read per request (RealIP): nothing to reset.
 function settingsReloaded(app: App): void {
+  app.databases.webhooks?.notify("onSettingsReload");
   destroyRateLimitersStore(app);
   loadAutobackupJob(app);
   logsSettingsReloaded(app);
@@ -160,6 +161,7 @@ async function loadParam(s: Settings, app: App, value: Uint8Array | string | nul
 // encryption error or the db error.
 export async function saveSettings(app: App, s: Settings): Promise<void> {
   // run validations
+  app.databases.webhooks?.model(app.databases, "_params", "Validate");
   const validateErr = s.validate();
   if (validateErr !== null) {
     throw validateErr;
@@ -168,7 +170,7 @@ export async function saveSettings(app: App, s: Settings): Promise<void> {
   // the export (and its encryption) is prepared before the db write
   const data = await s.dbExport(app.clock, encryptionKey(app));
 
-  saveNoValidate(app.databases, new SettingsExportModel(s, data));
+  writeSettings(app, s, data);
 
   // OnModelAfterCreateSuccess/UpdateSuccess' notify (priority 999)
   notifyAfterSave(app.databases, app.notify, "settings");
@@ -190,6 +192,9 @@ export type SettingsSaveApp = Pick<App, "databases" | "clock" | "encryptionEnv" 
 // so the reload from the stored row would give the same values and is not
 // repeated.
 export function saveSettingsSync(app: SettingsSaveApp, s: Settings, withValidations = true): void {
+  if (withValidations) {
+    app.databases.webhooks?.model(app.databases, "_params", "Validate");
+  }
   const validateErr = withValidations ? s.validate() : null;
   if (validateErr !== null) {
     throw validateErr;
@@ -197,7 +202,7 @@ export function saveSettingsSync(app: SettingsSaveApp, s: Settings, withValidati
 
   const data = s.dbExportSync(app.clock, app.getenv(app.encryptionEnv));
 
-  saveNoValidate(app.databases, new SettingsExportModel(s, data));
+  writeSettings(app, s, data);
 
   notifyAfterSave(app.databases, app.notify, "settings");
 
@@ -276,4 +281,18 @@ class SettingsExportModel implements Model {
   dbExport(): Row {
     return { ...this.data };
   }
+}
+
+function writeSettings(app: SettingsSaveApp, s: Settings, data: SettingsExport): void {
+  const db = app.databases;
+  const op = s.isNew() ? "Create" : "Update";
+  db.webhooks?.model(db, "_params", op);
+  db.webhooks?.model(db, "_params", op + "Execute");
+  try {
+    saveNoValidate(db, new SettingsExportModel(s, data));
+  } catch (error) {
+    db.webhooks?.model(db, "_params", "After" + op + "Error");
+    throw error;
+  }
+  db.webhooks?.model(db, "_params", "After" + op + "Success");
 }
