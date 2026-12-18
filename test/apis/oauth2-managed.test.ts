@@ -75,6 +75,7 @@ async function fixture(
     timeoutMs?: number;
     authRule?: string;
     limited?: boolean;
+    stockRules?: boolean;
   } = {},
 ) {
   const dataDir = tempDir();
@@ -237,9 +238,12 @@ async function fixture(
     },
   });
   updateCollection(dataDir, "users", (c) => {
-    c.createRule = null;
-    c.updateRule = null;
-    c.deleteRule = null;
+    // Stock rules: public create and owner update/delete, as shipped.
+    if (!options.stockRules) {
+      c.createRule = null;
+      c.updateRule = null;
+      c.deleteRule = null;
+    }
     c.authRule = options.authRule ?? "email != 'rollback@example.com'";
     c.authAlert.enabled = false;
     c.mfa.enabled = false;
@@ -865,3 +869,153 @@ for (const appId of ["YCD", "Comments Tools"]) {
     60_000,
   );
 }
+
+test("managed collections refuse untrusted record writes under stock and changed rules", async () => {
+  const app = await fixture("YCD", { stockRules: true });
+  const json = (method: string, url: string, body: JsonObject, token = "") =>
+    fetch(app.origin + url, {
+      method,
+      headers: { Authorization: token, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  try {
+    const rules = () =>
+      queryRows(
+        app.dataDir,
+        "SELECT createRule,updateRule,deleteRule FROM _collections WHERE id=?",
+        collectionId,
+      );
+    // The guard never rewrites the stored schema.
+    expect(rules()).toEqual([
+      { createRule: "", updateRule: "id = @request.auth.id", deleteRule: "id = @request.auth.id" },
+    ]);
+    const password = crypto.randomUUID();
+    const signup = {
+      email: "direct@example.com",
+      password,
+      passwordConfirm: password,
+      tier: "paid",
+      prepaidLimit: 999_999,
+    };
+    const direct = await json("POST", path + "/records", signup);
+    expect(direct.status).toBe(403);
+    const batch = await json("POST", "/api/batch", {
+      requests: [
+        { method: "POST", url: path + "/records", body: signup },
+        { method: "POST", url: "/api/collections/demo2/records", body: { title: "batched" } },
+      ],
+    });
+    expect(batch.status).toBe(400);
+    expect(queryRows(app.dataDir, "SELECT id FROM users WHERE email=?", signup.email)).toEqual([]);
+    expect(queryRows(app.dataDir, "SELECT id FROM demo2 WHERE title='batched'")).toEqual([]);
+
+    // Managed provisioning still creates the account with trusted values.
+    const { record, token } = await app.session(
+      await (await app.begin("owner@example.com")).callback(),
+    );
+    const id = String(record["id"]);
+    expect(record).toMatchObject({ email: "owner@example.com", prepaidLimit: 2500 });
+    const stored = () => queryRows(app.dataDir, "SELECT * FROM users WHERE id=?", id);
+    const original = stored();
+    const ownerWrites = async () => {
+      expect(
+        (await json("PATCH", path + "/records/" + id, { prepaidLimit: 999_999 }, token)).status,
+      ).toBe(403);
+      expect(
+        (
+          await json(
+            "POST",
+            "/api/batch",
+            {
+              requests: [{ method: "PATCH", url: path + "/records/" + id, body: { tier: "paid" } }],
+            },
+            token,
+          )
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await fetch(app.origin + path + "/records/" + id, {
+            method: "DELETE",
+            headers: { Authorization: token },
+          })
+        ).status,
+      ).toBe(403);
+      expect(
+        (
+          await json(
+            "POST",
+            "/api/batch",
+            {
+              requests: [{ method: "DELETE", url: path + "/records/" + id }],
+            },
+            token,
+          )
+        ).status,
+      ).toBe(400);
+      expect(stored()).toEqual(original);
+    };
+    await ownerWrites();
+
+    // A later rule change cannot reopen ordinary writes.
+    const opened = await json(
+      "PATCH",
+      "/api/collections/" + collectionId,
+      { createRule: "", updateRule: "", deleteRule: "" },
+      superuserToken,
+    );
+    expect(opened.status).toBe(200);
+    expect(rules()).toEqual([{ createRule: "", updateRule: "", deleteRule: "" }]);
+    expect((await json("POST", path + "/records", signup)).status).toBe(403);
+    await ownerWrites();
+
+    // Trusted superuser writes and ordinary password login keep working.
+    const trusted = await json(
+      "PATCH",
+      path + "/records/" + id,
+      { password, passwordConfirm: password, prepaidUsage: 10 },
+      superuserToken,
+    );
+    expect(trusted.status).toBe(200);
+    const login = await app.post("/auth-with-password", "", {
+      identity: "owner@example.com",
+      password,
+    });
+    expect(login.status).toBe(200);
+    expect(await login.json()).toMatchObject({
+      record: { id, prepaidLimit: 2500, prepaidUsage: 10 },
+    });
+    const created = await json(
+      "POST",
+      path + "/records",
+      { ...signup, email: "admin@example.com" },
+      superuserToken,
+    );
+    expect(created.status).toBe(200);
+    const createdId = String(((await created.json()) as JsonObject)["id"]);
+    expect(
+      (
+        await fetch(app.origin + path + "/records/" + createdId, {
+          method: "DELETE",
+          headers: { Authorization: superuserToken },
+        })
+      ).status,
+    ).toBe(204);
+
+    // Unmanaged collections keep their PocketBase rules, including in batch.
+    expect((await json("POST", "/api/collections/demo2/records", { title: "open" })).status).toBe(
+      200,
+    );
+    const unmanaged = await json("POST", "/api/batch", {
+      requests: [
+        { method: "POST", url: "/api/collections/demo2/records", body: { title: "open batch" } },
+      ],
+    });
+    expect(unmanaged.status).toBe(200);
+    expect(
+      queryRows(app.dataDir, "SELECT title FROM demo2 WHERE title LIKE 'open%' ORDER BY title"),
+    ).toEqual([{ title: "open" }, { title: "open batch" }]);
+  } finally {
+    await app.close();
+  }
+}, 60_000);
