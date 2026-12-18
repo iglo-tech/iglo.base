@@ -61,7 +61,9 @@ function permitted(ip: string, tls: boolean) {
   return (
     host === "::1" ||
     /^f[cd][0-9a-f]{2}:/.test(host) ||
-    (tls && /^[23][a-f0-9]{3}:/.test(host) && !/^(2002:|2001:0?:|2001:db8:)/.test(host))
+    (tls &&
+      /^[23][a-f0-9]{3}:/.test(host) &&
+      !/^(2002:|2001:0?:|2001:db8:|3fff:[0-9a-f]{0,3}:)/.test(host))
   );
 }
 function hostname(url: URL) {
@@ -121,7 +123,7 @@ export const post: Post = async (url, pin, body, signature) => {
       {
         hostname: ip,
         port: Number(url.port || (tls ? 443 : 80)),
-        servername: host,
+        servername: isIP(host) ? undefined : host,
         agent: false,
         method: "POST",
         path: url.pathname,

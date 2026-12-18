@@ -752,6 +752,8 @@ async function preflight(base: RequestEvent, item: PreparedItem) {
   if (id) {
     data.recordId = id;
   }
+  // Sequential policy calls may outlast the HTTP idle timeout. Each call has its own deadline.
+  base.response.disableTimeout();
   if (!(await hooks.allow(name, data))) {
     return base.forbiddenError("", null);
   }

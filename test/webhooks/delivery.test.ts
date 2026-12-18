@@ -812,6 +812,7 @@ test("independent local subscribers verify both directions, filter fields and re
       "http://8.8.8.8",
       "https://169.254.169.254",
       "http://[fd00:ec2::254]",
+      "https://[3fff::1]/",
       "https://user@example.com",
       "https://metadata.google.internal",
     ]) {
