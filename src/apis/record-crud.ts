@@ -38,6 +38,7 @@ import { PasswordFieldValue } from "@/fields/password";
 import { dynamicCollectionBodyLimit } from "@/middlewares/body-limit";
 import { DefaultRateLimitMiddlewareId } from "@/middlewares/middlewares";
 import { checkRecordRateLimit, checkRateLimit } from "@/middlewares/rate-limit";
+import { isManagedCollection } from "@/oauth2/policy";
 import type { RateLimitRule } from "@/settings/settings-model";
 import { newRecord } from "@/records/record-model";
 import type { DataMap, Record } from "@/records/record-model";
@@ -429,7 +430,10 @@ export function* recordCreate(e: RequestEvent, io: RecordIO): HandlerStep {
   }
 
   const hasSuperuserAuth = requestInfo.hasSuperuserAuth();
-  if (!hasSuperuserAuth && collection.createRule === null) {
+  if (
+    !hasSuperuserAuth &&
+    (collection.createRule === null || isManagedCollection(e.app, collection.id))
+  ) {
     return e.forbiddenError("Only superusers can perform this action.", null);
   }
 
@@ -643,7 +647,10 @@ export function* recordUpdate(e: RequestEvent, io: RecordIO): HandlerStep {
 
   const hasSuperuserAuth = requestInfo.hasSuperuserAuth();
 
-  if (!hasSuperuserAuth && collection.updateRule === null) {
+  if (
+    !hasSuperuserAuth &&
+    (collection.updateRule === null || isManagedCollection(e.app, collection.id))
+  ) {
     return firstApiError(
       undefined,
       e.forbiddenError("Only superusers can perform this action.", null),
@@ -752,7 +759,10 @@ export function* recordDelete(e: RequestEvent, io: RecordIO): HandlerStep {
     return firstApiError(requestInfo, e.badRequestError("", requestInfo));
   }
 
-  if (!requestInfo.hasSuperuserAuth() && collection.deleteRule === null) {
+  if (
+    !requestInfo.hasSuperuserAuth() &&
+    (collection.deleteRule === null || isManagedCollection(e.app, collection.id))
+  ) {
     return e.forbiddenError("Only superusers can perform this action.", null);
   }
 

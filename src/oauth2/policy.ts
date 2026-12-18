@@ -38,6 +38,21 @@ function object(value: unknown): value is Setup {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// Managed collections accept record writes only from superusers, whatever
+// their stored rules say. Startup has already validated the configuration;
+// an unreadable value throws here and refuses the write.
+export function isManagedCollection(app: App, collectionId: string): boolean {
+  const raw = app.getenv("IGLO_OAUTH2");
+  if (!raw) {
+    return false;
+  }
+  const entries: unknown = JSON.parse(raw);
+  if (!Array.isArray(entries)) {
+    throw new Error("Invalid IGLO_OAUTH2");
+  }
+  return entries.some((p) => object(p) && p["collectionId"] === collectionId);
+}
+
 export function oauthPolicies(app: App): Map<string, OAuthPolicy> {
   const policies = new Map<string, OAuthPolicy>();
   const entries: unknown = JSON.parse(app.getenv("IGLO_OAUTH2") || "[]");
