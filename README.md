@@ -118,7 +118,7 @@ To go back, stop iglo.base and start PocketBase v0.42.3 on the same directory. T
 
 iglo.base runs the same product with no extension surface. It does not have:
 
-- JavaScript hooks (`pb_hooks`), custom routes or Go framework mode. See the [event matrix](docs/design/webhook-events.md) for what can move to an HTTPS receiver.
+- JavaScript hooks (`pb_hooks`), custom routes or Go framework mode. See the [event matrix](docs/design/webhook-events.md) for what can move to a signed webhook receiver.
 - Dashboard extensions.
 - The `update` command. Download a new release, or pull a new image.
 - Built-in HTTPS (`--https`, `serve example.com`). Put a reverse proxy such as Caddy or nginx in front for TLS.

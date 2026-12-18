@@ -728,3 +728,180 @@ test("rate-limited CRUD requests do not enqueue observations", async () => {
   await hooks.drain();
   expect(received.map((m) => m.data.success)).toEqual([true]);
 });
+
+test("independent local subscribers verify both directions, filter fields and retry only unconfirmed deliveries", async () => {
+  const collection = findCollectionByNameOrId(app, "demo2");
+  const keys = new Map(["A", "B", "C", "D"].map((name) => [name, crypto.randomUUID()]));
+  const secret = (name: string) => keys.get(name) ?? "";
+  const calls: Array<Envelope & { nonce: string; subscription: string; mode: string }> = [];
+  let bad = true,
+    replay = "",
+    redirected = false,
+    redirect = false;
+  const receiver = (id: string, requestKey: string, responseKey: string) =>
+    Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const bytes = await req.bytes();
+        if (new URL(req.url).pathname !== "/hooks") {
+          redirected = true;
+          return new Response();
+        }
+        if (redirect) {
+          return new Response(null, { status: 307, headers: { Location: "/forbidden" } });
+        }
+        if (!authentic(secret(requestKey), bytes, req.headers.get("X-Iglo-Signature"))) {
+          return new Response(null, { status: 403 });
+        }
+        const m = JSON.parse(new TextDecoder().decode(bytes)) as (typeof calls)[number];
+        calls.push(m);
+        const policyMode = m.mode === "policy";
+        const body = JSON.stringify({
+          id: m.id,
+          nonce: m.nonce,
+          [policyMode ? "allow" : "ack"]: true,
+        });
+        let answer = body;
+        if (id === "b" && !policyMode) {
+          if (!replay) {
+            replay = body;
+          } else if (bad) {
+            answer = replay;
+          }
+        }
+        return new Response(answer, {
+          headers: {
+            "X-Iglo-Signature": sign(
+              secret(id === "b" && bad && answer === body ? requestKey : responseKey),
+              answer,
+            ),
+          },
+        });
+      },
+    });
+  const a = receiver("a", "A", "B"),
+    b = receiver("b", "C", "D");
+  try {
+    const event = "onRecordCreateRequest";
+    const common = { policy: [event], notify: [created], collectionId: collection.id };
+    const first = {
+      ...common,
+      id: "a",
+      url: "http://localhost:" + a.port + "/hooks",
+      secretEnv: "A",
+      responseSecretEnv: "B",
+      fields: ["title"],
+    };
+    const second = {
+      ...common,
+      id: "b",
+      url: "http://127.0.0.1:" + b.port + "/hooks",
+      secretEnv: "C",
+      responseSecretEnv: "D",
+    };
+    function configure(subscriptions: Array<unknown>) {
+      writeFileSync(
+        join(directory, "config.json"),
+        JSON.stringify({ appId: "brand", subscriptions }),
+      );
+      return Webhooks.open(directory, app.dataDir, secret, app.clock, () => {});
+    }
+    expect(() => configure([{ ...first, responseSecretEnv: "A" }])).toThrow();
+    for (const url of [
+      "http://8.8.8.8",
+      "https://169.254.169.254",
+      "http://[fd00:ec2::254]",
+      "https://user@example.com",
+      "https://metadata.google.internal",
+    ]) {
+      expect(() => configure([{ ...first, url }])).toThrow();
+    }
+    let hooks = configure([first, second]);
+    app.databases.webhooks = hooks;
+    const data = hooks.projection(collection, { title: "visible" });
+    hooks.notify(created, { collectionId: "other" });
+    hooks.notify("onBootstrap");
+    expect(await hooks.allow(event, data)).toBe(false);
+    expect(calls).toHaveLength(2);
+    expect(calls.find((m) => m.subscription === "a")?.data.fields).toEqual({ title: "visible" });
+    expect(calls.find((m) => m.subscription === "b")?.data.fields).toBeUndefined();
+    const row = newRecord(collection);
+    row.set("title", "visible");
+    saveRecordNoValidateSync(app, row);
+    await hooks.drain();
+    expect(calls).toHaveLength(4);
+    await hooks.close();
+    expect(() => configure([{ ...second, url: first.url }])).toThrow("another application");
+    hooks = configure([second, first]);
+    app.databases.webhooks = hooks;
+    now += 5000;
+    await hooks.drain();
+    bad = false;
+    now += 10_000;
+    await hooks.drain();
+    now += 20_000;
+    await hooks.drain();
+    const retries = calls.filter((m) => m.mode === "notify" && m.subscription === "b");
+    expect(retries).toHaveLength(3);
+    expect(new Set(retries.map((m) => m.id)).size).toBe(1);
+    expect(new Set(retries.map((m) => m.nonce)).size).toBe(3);
+    expect(calls).toHaveLength(6);
+    expect(await hooks.allow(event, data)).toBe(true);
+    redirect = true;
+    expect(await hooks.allow(event, data)).toBe(false);
+    expect(redirected).toBe(false);
+  } finally {
+    await a.stop(true);
+    await b.stop(true);
+  }
+});
+
+test("batch preflights scoped PUT, PATCH and DELETE and rolls back a changed upsert", async () => {
+  const collection = findCollectionByNameOrId(app, "demo2");
+  let deny = false;
+  open(
+    {
+      notify: [],
+      collectionId: collection.id,
+      fields: ["title"],
+      policy: ["onRecordCreateRequest", "onRecordUpdateRequest", "onRecordDeleteRequest"],
+    },
+    policy(() => !deny),
+  );
+  app.settings.Batch.Enabled = true;
+  app.settings.Batch.MaxRequests = 10;
+  const mux = newRouter(app).buildMux();
+  const submit = async (...requests: Array<unknown>) =>
+    (
+      await serveTest(mux, {
+        method: "POST",
+        target: "/api/batch",
+        headers: { "Content-Type": "application/json", Authorization: superuserToken },
+        body: JSON.stringify({ requests }),
+      })
+    ).status;
+  const url = "/api/collections/demo2/records",
+    id = "sampleid0000001";
+  const put = { url, method: "PUT", body: { id, title: "new" } };
+  const del = { url: url + "/" + id, method: "DELETE" };
+  expect(await submit(put, put)).toBe(400);
+  expect(await submit(put)).toBe(200);
+  expect(received.at(-1)?.event).toBe("onRecordCreateRequest");
+  expect(received.at(-1)?.data.fields).toEqual({ title: "new" });
+  expect(await submit(put)).toBe(200);
+  expect(received.at(-1)?.event).toBe("onRecordUpdateRequest");
+  expect(received.at(-1)?.data.recordId).toBe(id);
+  deny = true;
+  expect(await submit({ ...del, method: "PATCH", body: { title: "change" } })).toBe(403);
+  expect(await submit(del)).toBe(403);
+  expect(received.at(-1)?.event).toBe("onRecordDeleteRequest");
+  expect(received.at(-1)?.data.recordId).toBe(id);
+  const count = received.length;
+  expect(await submit({ url: "/api/collections/demo1/records", method: "POST", body: {} })).toBe(
+    200,
+  );
+  expect(received).toHaveLength(count);
+  deny = false;
+  expect(await submit(del)).toBe(200);
+});

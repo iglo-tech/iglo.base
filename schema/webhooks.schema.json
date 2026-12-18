@@ -1,25 +1,11 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "iglo.base webhook configuration",
-  "description": "One private config.json per serving application. Startup also checks address ranges, directory isolation, policy and notification disjointness and secret length.",
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["appId", "url", "ip", "secretEnv", "notify", "policy"],
-  "dependencies": {
-    "fields": ["collectionId"]
-  },
-  "properties": {
+  "description": "Each subscription selects its own events. Startup validates network addresses, key separation, unique IDs and disjoint event lists.",
+  "definitions": {
     "appId": {
       "type": "string",
       "pattern": "^[a-zA-Z0-9_-]{1,64}$"
-    },
-    "url": {
-      "type": "string",
-      "pattern": "^https://[a-zA-Z0-9.-]+(:443)?(/[^?#]*)?$"
-    },
-    "ip": {
-      "type": "string",
-      "format": "ipv4"
     },
     "secretEnv": {
       "type": "string",
@@ -172,5 +158,95 @@
         ]
       }
     }
-  }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["appId", "subscriptions"],
+      "properties": {
+        "appId": {
+          "$ref": "#/definitions/appId"
+        },
+        "subscriptions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "required": ["id", "url", "secretEnv", "responseSecretEnv", "notify", "policy"],
+            "additionalProperties": false,
+            "dependencies": {
+              "fields": ["collectionId"]
+            },
+            "type": "object",
+            "properties": {
+              "secretEnv": {
+                "$ref": "#/definitions/secretEnv"
+              },
+              "collectionId": {
+                "$ref": "#/definitions/collectionId"
+              },
+              "fields": {
+                "$ref": "#/definitions/fields"
+              },
+              "notify": {
+                "$ref": "#/definitions/notify"
+              },
+              "policy": {
+                "$ref": "#/definitions/policy"
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,64}$"
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https?://[^/?#@]+(/[^?#]*)?$"
+              },
+              "responseSecretEnv": {
+                "$ref": "#/definitions/secretEnv"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "required": ["appId", "url", "ip", "secretEnv", "notify", "policy"],
+      "additionalProperties": false,
+      "dependencies": {
+        "fields": ["collectionId"]
+      },
+      "type": "object",
+      "title": "Legacy pinned HTTPS",
+      "properties": {
+        "appId": {
+          "$ref": "#/definitions/appId"
+        },
+        "secretEnv": {
+          "$ref": "#/definitions/secretEnv"
+        },
+        "collectionId": {
+          "$ref": "#/definitions/collectionId"
+        },
+        "fields": {
+          "$ref": "#/definitions/fields"
+        },
+        "notify": {
+          "$ref": "#/definitions/notify"
+        },
+        "policy": {
+          "$ref": "#/definitions/policy"
+        },
+        "ip": {
+          "type": "string",
+          "format": "ipv4"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://[a-zA-Z0-9.-]+(:443)?(/[^?#]*)?$"
+        }
+      }
+    }
+  ]
 }

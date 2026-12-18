@@ -3,14 +3,14 @@ import type { RecordsApp } from "@/records/record-query";
 import { hasForbiddenPKCharacter } from "@/fields/text";
 import type { RequestInfo } from "@/app/event-request";
 import { Database } from "bun:sqlite";
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { mkdirSync, existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import type { Clock } from "@/app/clock";
 import type { Record as Row } from "@/records/record-model";
 import type { Collection } from "@/collections/collection-model";
 import type { Databases } from "@/db/base";
 import { events, policies } from "@/webhooks/events";
-import { post, sign, authentic, publicAddress } from "@/webhooks/wire";
+import { post, sign, authentic, publicAddress, destination } from "@/webhooks/wire";
 import type { Post } from "@/webhooks/wire";
 
 function boundedRecordId(id: string) {
@@ -25,7 +25,9 @@ function boundedRecordId(id: string) {
 interface Config {
   appId: string;
   url: string;
-  ip: string;
+  ip?: string;
+  id?: string;
+  responseSecretEnv?: string;
   secretEnv: string;
   notify: Array<string>;
   policy: Array<string>;
@@ -45,20 +47,33 @@ interface Job {
   data: string;
   attempts: number;
 }
-function valid(value: unknown): value is Config {
+function valid(value: unknown, modern: boolean): value is Config {
   if (!value || typeof value !== "object") {
     return false;
   }
   const c = value as Config;
   return (
     Object.keys(c).every((k) =>
-      ["appId", "url", "ip", "secretEnv", "notify", "policy", "collectionId", "fields"].includes(k),
+      [
+        "appId",
+        "url",
+        ...(modern ? ["id", "responseSecretEnv"] : ["ip"]),
+        "secretEnv",
+        "notify",
+        "policy",
+        "collectionId",
+        "fields",
+      ].includes(k),
     ) &&
     typeof c.appId === "string" &&
     /^[\w-]{1,64}$/.test(c.appId) &&
     typeof c.url === "string" &&
-    typeof c.ip === "string" &&
-    publicAddress(c.ip) &&
+    (modern
+      ? typeof c.id === "string" &&
+        /^[a-z0-9_-]{1,64}$/.test(c.id) &&
+        typeof c.responseSecretEnv === "string" &&
+        /^[A-Z_][A-Z_0-9]*$/.test(c.responseSecretEnv)
+      : typeof c.ip === "string" && publicAddress(c.ip)) &&
     typeof c.secretEnv === "string" &&
     /^[A-Z_][A-Z_0-9]*$/.test(c.secretEnv) &&
     Array.isArray(c.notify) &&
@@ -83,23 +98,7 @@ function valid(value: unknown): value is Config {
 }
 
 export class Webhooks {
-  private readonly signups: SignupIntents;
-  private readonly staged = new WeakMap<Row, Array<string>>();
-  private timer?: ReturnType<typeof setInterval>;
-  private running?: Promise<void>;
-  private active = 0;
-  private closing = false;
-  private constructor(
-    private config: Config,
-    private url: URL,
-    private key: string,
-    private db: Database,
-    private clock: Clock,
-    private send: Post,
-    private report: (message: string) => void,
-  ) {
-    this.signups = new SignupIntents(db);
-  }
+  private constructor(private receivers: Array<Receiver>) {}
   static open(
     directory: string,
     dataDir: string,
@@ -113,24 +112,182 @@ export class Webhooks {
     if (root === data || root.startsWith(data + sep) || (statSync(root).mode & 0o077) !== 0) {
       throw new Error("Use a private webhook directory outside pb_data");
     }
-    const config: unknown = JSON.parse(readFileSync(join(root, "config.json"), "utf8"));
-    if (!valid(config)) {
-      throw new Error("Invalid webhook configuration");
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(join(root, "config.json"), "utf8"));
+    } catch {
+      throw new Error("Cannot read webhook configuration");
     }
-    const url = new URL(config.url);
-    const key = getenv(config.secretEnv);
+    const invalid = new Error("Invalid webhook configuration");
+    if (!raw || typeof raw !== "object") {
+      throw invalid;
+    }
+    const multi = "subscriptions" in raw;
+    const list: Array<unknown> =
+      "subscriptions" in raw && Array.isArray(raw.subscriptions) ? raw.subscriptions : [raw];
     if (
-      url.protocol !== "https:" ||
-      url.port ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash ||
-      !/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(url.hostname) ||
-      key.length < 32
+      multi &&
+      (!("appId" in raw) || Object.keys(raw).length !== 2 || !list.length || list.length > 64)
     ) {
-      throw new Error("Invalid webhook destination or key");
+      throw invalid;
     }
+    const receivers: Array<Receiver> = [];
+    const ids = new Set<string>(),
+      keys = new Set<string>();
+    try {
+      for (const entry of list) {
+        if (!entry || typeof entry !== "object" || (multi && "appId" in entry)) {
+          throw invalid;
+        }
+        const config = multi && "appId" in raw ? { ...entry, appId: raw.appId } : entry;
+        if (!valid(config, multi)) {
+          throw invalid;
+        }
+        const url = destination(config.url);
+        const key = getenv(config.secretEnv);
+        const reply = config.responseSecretEnv ? getenv(config.responseSecretEnv) : key;
+        if (
+          key.length < 32 ||
+          reply.length < 32 ||
+          keys.has(key) ||
+          keys.has(reply) ||
+          (multi && key === reply)
+        ) {
+          throw new Error("Invalid webhook destination or key");
+        }
+        keys.add(key);
+        keys.add(reply);
+        let folder = root;
+        if (config.id) {
+          if (ids.has(config.id)) {
+            throw invalid;
+          }
+          ids.add(config.id);
+          folder = join(root, "subscription-" + config.id);
+          mkdirSync(folder, { recursive: true, mode: 0o700 });
+          if (!lstatSync(folder).isDirectory() || (statSync(folder).mode & 0o077) !== 0) {
+            throw invalid;
+          }
+        } else if (
+          url.protocol !== "https:" ||
+          url.port ||
+          !/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(url.hostname)
+        ) {
+          throw invalid;
+        }
+        receivers.push(Receiver.open(folder, data, config, url, key, reply, clock, send, report));
+      }
+      return new Webhooks(receivers);
+    } catch (error) {
+      for (const r of receivers) {
+        void r.close();
+      }
+      throw error;
+    }
+  }
+  hasPolicy(event: string, collectionId: string) {
+    return this.receivers.some((r) => r.hasPolicy(event, collectionId));
+  }
+  needsFields(event: string, collectionId: string) {
+    return this.receivers.some((r) => r.needsFields(event, collectionId));
+  }
+  async allow(event: string, data: Data = {}) {
+    return (await Promise.all(this.receivers.map((r) => r.allow(event, data)))).every(Boolean);
+  }
+  async before(event: string, data: Data = {}) {
+    if (!(await this.allow(event, data))) {
+      throw new Error("Webhook policy refused operation");
+    }
+    this.notify(event, data);
+  }
+  notify(event: string, data: Data = {}) {
+    for (const r of this.receivers) {
+      r.notify(event, data);
+    }
+  }
+  synthetic(db: Databases, event: string, data: Data) {
+    for (const r of this.receivers) {
+      r.synthetic(db, event, data);
+    }
+  }
+  projection(c: Collection, source: RequestInfo["body"], row?: Row): Data {
+    const data: Data = { collectionId: c.id };
+    for (const r of this.receivers) {
+      const { fields } = r.projection(c, source, row);
+      if (fields) {
+        data.fields = { ...data.fields, ...fields };
+      }
+    }
+    return data;
+  }
+  record(row: Row): Data {
+    const c = row.collection();
+    return c.system
+      ? { collectionId: c.id }
+      : { ...this.projection(c, null, row), recordId: row.id };
+  }
+  stageSignup(db: Databases, account: Row, link: string) {
+    for (const r of this.receivers) {
+      r.stageSignup(db, account, link);
+    }
+  }
+  recoverSignups(app: RecordsApp) {
+    for (const r of this.receivers) {
+      r.recoverSignups(app);
+    }
+  }
+  model(db: Databases, subject: Row | Collection | string, phase: string) {
+    for (const r of this.receivers) {
+      r.model(db, subject, phase);
+    }
+  }
+  rollback(db: Databases, subject: Row | Collection | string, phase: string) {
+    for (const r of this.receivers) {
+      r.rollback(db, subject, phase);
+    }
+  }
+  start() {
+    for (const r of this.receivers) {
+      r.start();
+    }
+  }
+  async close() {
+    await Promise.all(this.receivers.map((r) => r.close()));
+  }
+  async drain() {
+    await Promise.all(this.receivers.map((r) => r.drain()));
+  }
+}
+class Receiver {
+  private readonly signups: SignupIntents;
+  private readonly staged = new WeakMap<Row, Array<string>>();
+  private timer?: ReturnType<typeof setInterval>;
+  private running?: Promise<void>;
+  private active = 0;
+  private closing = false;
+  private constructor(
+    private config: Config,
+    private url: URL,
+    private key: string,
+    private reply: string,
+    private db: Database,
+    private clock: Clock,
+    private send: Post,
+    private report: (message: string) => void,
+  ) {
+    this.signups = new SignupIntents(db);
+  }
+  static open(
+    root: string,
+    data: string,
+    config: Config,
+    url: URL,
+    key: string,
+    reply: string,
+    clock: Clock,
+    send: Post,
+    report: (message: string) => void,
+  ) {
     const path = join(root, "queue.db");
     if (existsSync(path) && !lstatSync(path).isFile()) {
       throw new Error("Invalid webhook queue");
@@ -142,14 +299,19 @@ export class Webhooks {
  CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,event TEXT NOT NULL,data TEXT NOT NULL,attempts INTEGER NOT NULL,due INTEGER);
  CREATE TABLE IF NOT EXISTS pending(id TEXT PRIMARY KEY,event TEXT NOT NULL,data TEXT NOT NULL,created INTEGER NOT NULL);
  CREATE INDEX IF NOT EXISTS due ON jobs(due);`);
-      const binding = JSON.stringify([config.appId, data, url.href]);
+      const binding = JSON.stringify([
+        config.appId,
+        data,
+        url.href,
+        ...(config.id ? [config.id] : []),
+      ]);
       db.run("INSERT OR IGNORE INTO owner VALUES(1,?)", [binding]);
       if (
         db.query<{ binding: string }, []>("SELECT binding FROM owner").get()?.binding !== binding
       ) {
         throw new Error("Webhook queue belongs to another application or destination");
       }
-      return new Webhooks(config, url, key, db, clock, send, report);
+      return new Receiver(config, url, key, reply, db, clock, send, report);
     } catch (error) {
       db.close();
       throw error;
@@ -161,10 +323,14 @@ export class Webhooks {
   private matches(data: Data) {
     return !this.config.collectionId || this.config.collectionId === data.collectionId;
   }
-  private attempt(id: string, event: string, data: Data) {
+  private async attempt(id: string, event: string, data: Data, mode: "policy" | "notify") {
+    const nonce = this.config.id ? crypto.randomUUID() : undefined;
     const body = JSON.stringify({
       id,
       event,
+      nonce,
+      mode: nonce ? mode : undefined,
+      subscription: this.config.id,
       timestamp: Math.floor(this.now() / 1000),
       appId: this.config.appId,
       data: JSON.parse(this.payload(data)) as Data,
@@ -172,12 +338,30 @@ export class Webhooks {
     if (Buffer.byteLength(body) > 131_072) {
       throw new Error("Webhook envelope too large");
     }
-    return this.send(this.url, this.config.ip, body, sign(this.key, body));
+    const reply = await this.send(this.url, this.config.ip ?? "", body, sign(this.key, body));
+    if (!nonce && mode === "notify") {
+      return;
+    }
+    if (!authentic(this.reply, reply.body, reply.signature)) {
+      throw new Error("Invalid webhook signature");
+    }
+    const result = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(reply.body)) as {
+      id?: unknown;
+      nonce?: unknown;
+      allow?: unknown;
+      ack?: unknown;
+    };
+    if (
+      result.id !== id ||
+      result.nonce !== nonce ||
+      Object.keys(result).length !== (nonce ? 3 : 2) ||
+      (mode === "policy" ? result.allow : result.ack) !== true
+    ) {
+      throw new Error("Webhook refused");
+    }
   }
-  blocksBatch() {
-    return this.config.policy.some((e) =>
-      ["onRecordCreateRequest", "onRecordUpdateRequest", "onRecordDeleteRequest"].includes(e),
-    );
+  hasPolicy(event: string, collectionId: string) {
+    return this.matches({ collectionId }) && this.config.policy.includes(event);
   }
   needsFields(event: string, collectionId: string) {
     return (
@@ -200,15 +384,8 @@ export class Webhooks {
     this.active++;
     try {
       const id = crypto.randomUUID();
-      const reply = await this.attempt(id, event, data);
-      if (!authentic(this.key, reply.body, reply.signature)) {
-        return false;
-      }
-      const decision = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(reply.body)) as {
-        id?: unknown;
-        allow?: unknown;
-      };
-      return decision.id === id && decision.allow === true && Object.keys(decision).length === 2;
+      await this.attempt(id, event, data, "policy");
+      return true;
     } catch {
       return false;
     } finally {
@@ -217,6 +394,15 @@ export class Webhooks {
   }
   private payload(data: Data) {
     const safe = { ...data };
+    if (safe.fields) {
+      if (this.config.fields && this.matches(data)) {
+        safe.fields = Object.fromEntries(
+          Object.entries(safe.fields).filter(([name]) => this.config.fields?.includes(name)),
+        );
+      } else {
+        delete safe.fields;
+      }
+    }
     if (safe.collectionId !== undefined && !/^\w{1,100}$/.test(safe.collectionId)) {
       delete safe.collectionId;
     }
@@ -282,12 +468,6 @@ export class Webhooks {
     } catch {
       this.report("Webhook enqueue failed for " + event);
     }
-  }
-  async before(event: string, data: Data = {}): Promise<void> {
-    if (!(await this.allow(event, data))) {
-      throw new Error("Webhook policy refused operation");
-    }
-    this.notify(event, data);
   }
   // Only caller-selected, non-hidden scalar fields. Never serialize a model.
   projection(c: Collection, source: RequestInfo["body"], row?: Row): Data {
@@ -477,7 +657,7 @@ export class Webhooks {
         ) {
           throw new Error("Subscription changed");
         }
-        await this.attempt(job.id, job.event, data);
+        await this.attempt(job.id, job.event, data, "notify");
       } catch {
         const attempts = job.attempts + 1;
         const due = attempts >= 8 ? null : this.now() + 5000 * 2 ** job.attempts;
