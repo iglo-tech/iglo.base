@@ -278,6 +278,9 @@ async function authorize(
       rel.setProvider(p.provider);
       rel.setProviderId(user.sub);
       saveExternalAuthSync(app, rel);
+      if (!record) {
+        hooks?.stageSignup(databases, account, rel.id);
+      }
     }
     if (!canAccessRecord(app, account, flow.info, current.authRule)) {
       throw new Error("Auth rule denied");

@@ -256,6 +256,7 @@ export async function runServeCommand(
           (message) => appContext.logger.error(message),
           ctx.webhookPost,
         );
+        appContext.databases.webhooks.recoverSignups(appContext);
         appContext.databases.webhooks.notify("onBootstrap");
         appContext.databases.webhooks.start();
       }

@@ -1,3 +1,5 @@
+import { SignupIntents } from "@/webhooks/signup";
+import type { RecordsApp } from "@/records/record-query";
 import { hasForbiddenPKCharacter } from "@/fields/text";
 import type { RequestInfo } from "@/app/event-request";
 import { Database } from "bun:sqlite";
@@ -81,6 +83,8 @@ function valid(value: unknown): value is Config {
 }
 
 export class Webhooks {
+  private readonly signups: SignupIntents;
+  private readonly staged = new WeakMap<Row, Array<string>>();
   private timer?: ReturnType<typeof setInterval>;
   private running?: Promise<void>;
   private active = 0;
@@ -93,7 +97,9 @@ export class Webhooks {
     private clock: Clock,
     private send: Post,
     private report: (message: string) => void,
-  ) {}
+  ) {
+    this.signups = new SignupIntents(db);
+  }
   static open(
     directory: string,
     dataDir: string,
@@ -246,6 +252,7 @@ export class Webhooks {
         this.report("Webhook requires reconciliation: " + id);
       }
     });
+    return id;
   }
   synthetic(db: Databases, event: string, data: Data) {
     const tx = db.txInfo();
@@ -322,6 +329,28 @@ export class Webhooks {
     }
     return { ...this.projection(collection, null, row), recordId: row.id };
   }
+  // Called after saving both rows, before committing either. A failed
+  // staging write aborts the transaction instead of losing registration.
+  stageSignup(db: Databases, account: Row, link: string): void {
+    const tx = db.txInfo();
+    if (!tx || tx.isForAuxDB || !link || !account.id) {
+      throw new Error("Expected an account transaction");
+    }
+    for (const id of this.staged.get(account) ?? []) {
+      this.signups.prepare(id, link, account.collection().id, account.id);
+      tx.onComplete((error) => {
+        try {
+          this.signups.finish(id, error === null, this.now());
+        } catch {
+          this.report("Pending signup webhook requires restart for recovery: " + id);
+        }
+      });
+    }
+    this.staged.delete(account);
+  }
+  recoverSignups(app: RecordsApp): void {
+    this.signups.recover(app, this.now());
+  }
   // Operation and Execute describe attempts. Only After...Success describes a commit.
   model(db: Databases, subject: Row | Collection | string, phase: string): void {
     const family =
@@ -372,9 +401,22 @@ export class Webhooks {
       if (!tx) {
         throw new Error("Write success requires an active data transaction");
       }
-      this.stage(tx, "onModel" + phase, data);
+      const modelId = this.stage(tx, "onModel" + phase, data);
       if (family !== "Model") {
-        this.stage(tx, "on" + family + phase, data);
+        const id = this.stage(tx, "on" + family + phase, data);
+        if (
+          phase === "AfterCreateSuccess" &&
+          typeof subject !== "string" &&
+          "collection" in subject
+        ) {
+          this.staged.set(
+            subject,
+            [modelId, id].filter((value) => value !== undefined),
+          );
+          tx.onComplete(() => {
+            this.staged.delete(subject);
+          });
+        }
       }
       return;
     }

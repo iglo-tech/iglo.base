@@ -1,3 +1,4 @@
+import { combinedServer } from "@test/migration/combined";
 // Isolated integration fixtures. Only loopback endpoints and synthetic accounts.
 import PocketBase from "@iglo.tech/iglo.base";
 import { Database } from "bun:sqlite";
@@ -69,7 +70,12 @@ class BrowserCookies {
 
 async function fixture(
   appId: string,
-  options: { timeoutMs?: number; authRule?: string; limited?: boolean } = {},
+  options: {
+    registration?: boolean;
+    timeoutMs?: number;
+    authRule?: string;
+    limited?: boolean;
+  } = {},
 ) {
   const dataDir = tempDir();
   copyDataDir(fixtureDir, dataDir);
@@ -278,13 +284,13 @@ async function fixture(
   if (options.limited) {
     setRateLimits(dataDir, [{ label: "users:authWithOAuth2", duration: 60, maxRequests: 1 }]);
   }
-  const server = await startServer(
-    [],
-    dataDir,
-    undefined,
-    { name: String(port), urlPort: port },
-    { IGLO_OAUTH2: JSON.stringify([policy]), POLICY_KEY: secret },
-  );
+  const env = { IGLO_OAUTH2: JSON.stringify([policy]), POLICY_KEY: secret };
+  const delivery = options.registration
+    ? await combinedServer(dataDir, port, env, collectionId)
+    : undefined;
+  const server =
+    delivery ??
+    (await startServer([], dataDir, undefined, { name: String(port), urlPort: port }, env));
   const post = (route: string, binding = "", body?: JsonObject) =>
     fetch(origin + path + route, {
       method: "POST",
@@ -339,6 +345,7 @@ async function fixture(
   return {
     origin,
     dataDir,
+    delivery,
     post,
     begin,
     session,
@@ -532,6 +539,120 @@ test("YCD and Comments Tools managed OAuth2 with locked records and independent 
     await Promise.all([ct.close(), ycd.close()]);
   }
 }, 120_000);
+
+test("managed OAuth commits YCD registration before session handoff and retries without a second effect", async () => {
+  const ycd = await fixture("YCD", { registration: true });
+  const ct = await fixture("Comments Tools");
+  try {
+    const delivery = ycd.delivery;
+    if (!delivery) {
+      throw new Error("Missing delivery");
+    }
+    const email = "new@gmail.com";
+    await ct.session(await (await ct.begin(email)).callback());
+    for (const address of ["blocked@example.com", "rollback@example.com"]) {
+      expect((await (await ycd.begin(address)).callback()).status).toBe(403);
+    }
+    for (const event of [
+      "onRecordAuthWithOAuth2Request",
+      "onRecordAuthRequest",
+      "onRecordCreateRequest",
+    ]) {
+      delivery.veto(event);
+      const rejected = await (await ycd.begin(email)).callback();
+      expect(rejected.status).toBe(403);
+      expect(cookie(rejected, "session")).toBe("");
+      expect(queryRows(ycd.dataDir, "SELECT id FROM users WHERE email=?", email)).toEqual([]);
+    }
+    delivery.veto("");
+    await delivery.drain();
+    expect(delivery.attempts).toEqual([]);
+    const first = await ycd.begin(email);
+    const second = await ycd.begin(email);
+    const callbacks = await Promise.all([first.callback(), second.callback()]);
+    const success = callbacks.find((response) => response.status === 303);
+    if (!success) {
+      throw new Error("Signup denied");
+    }
+    await delivery.drain();
+    expect(delivery.attempts).toHaveLength(1);
+    const { record } = await ycd.session(success);
+    expect(record["prepaidLimit"]).toBe(2500);
+    const eventId = delivery.attempts[0];
+    if (!eventId) {
+      throw new Error("Missing event");
+    }
+    const receipt = [{ eventId, recordId: record["id"] }];
+    expect(delivery.registrations()).toEqual(receipt);
+    await delivery.recover();
+    expect(delivery.attempts).toEqual([eventId, eventId]);
+    delivery.veto("onRecordCreateRequest");
+    await ycd.session(await (await ycd.begin(email)).callback());
+    await delivery.drain();
+    expect(delivery.attempts).toHaveLength(2);
+    // Even an explicit projection must not disclose hidden grant history.
+    expect(delivery.projections.length).toBeGreaterThanOrEqual(3);
+    for (const fields of delivery.projections) {
+      expect(fields).toEqual({ tier: "guest" });
+    }
+    expect(delivery.registrations()).toEqual(receipt);
+  } finally {
+    await Promise.all([ct.close(), ycd.close()]);
+  }
+}, 120_000);
+
+test("owner unlink after failed promotion keeps the original event for reconciliation", async () => {
+  const app = await fixture("YCD", { registration: true });
+  try {
+    const delivery = app.delivery;
+    if (!delivery) {
+      throw new Error("Missing delivery");
+    }
+    const restore = delivery.failPromotion();
+    const { record, token } = await app.session(
+      await (await app.begin("new@gmail.com")).callback(),
+    );
+    const eventId = restore();
+    if (!eventId) {
+      throw new Error("Missing signup intent");
+    }
+    const [link] = queryRows(
+      app.dataDir,
+      "SELECT id FROM _externalAuths WHERE recordRef=?",
+      String(record["id"]),
+    ) as Array<{ id: string }>;
+    const unlink = await fetch(app.origin + "/api/collections/_externalAuths/records/" + link?.id, {
+      method: "DELETE",
+      headers: { Authorization: token },
+    });
+    expect(unlink.status).toBe(204);
+    await delivery.recover();
+    expect(delivery.attempts).toEqual([]);
+    const command = (...args: Array<string>) => {
+      const result = Bun.spawnSync([
+        process.execPath,
+        "scripts/webhooks.ts",
+        delivery.directory,
+        ...args,
+      ]);
+      expect(result.exitCode).toBe(0);
+      return result.stdout.toString();
+    };
+    const status = JSON.parse(command("status")) as {
+      uncertain: Array<{ id: string; recordId: string }>;
+    };
+    expect(status.uncertain).toMatchObject([{ id: eventId, recordId: record["id"] }]);
+    await delivery.recover(() => {
+      command("confirm", eventId);
+    });
+    expect(delivery.registrations()).toEqual([{ eventId, recordId: record["id"] }]);
+    await delivery.recover();
+    expect(delivery.attempts).toEqual([eventId, eventId]);
+    expect(delivery.registrations()).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+}, 60_000);
 
 test("a stalled signup policy leaves no account, link or handoff", async () => {
   const app = await fixture("YCD", { timeoutMs: 1000 });
