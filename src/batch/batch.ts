@@ -283,6 +283,15 @@ async function batchTransaction(e: RequestEvent): Promise<HandlerResult> {
     items.push(await prepareItem(e, ir as InternalRequest));
   }
 
+  if (e.app.databases.webhooks) {
+    for (const item of items) {
+      const error = await preflight(e, item);
+      if (error) {
+        return error;
+      }
+    }
+  }
+
   // S3 may take longer than the server's idle timeout to answer
   if (e.app.settings.S3.Enabled) {
     e.response.disableTimeout();
@@ -455,6 +464,7 @@ function parseItemURL(url: string): { escapedPath: string; rawQuery: string } | 
 }
 
 export interface PreparedItem {
+  approval?: { collectionId: string; name: string; id: string };
   ir: InternalRequest;
   action: BatchAction | null;
   // the RequestInfo context of the item's event
@@ -699,6 +709,56 @@ function findCollectionId(app: App, name: string) {
     return "";
   }
 }
+function writeEvent(handler: HandlerFactory) {
+  return handler === recordCreate
+    ? "onRecordCreateRequest"
+    : handler === recordUpdate
+      ? "onRecordUpdateRequest"
+      : "onRecordDeleteRequest";
+}
+function operation(handler: HandlerFactory) {
+  return handler === recordCreate ? "create" : handler === recordUpdate ? "update" : "delete";
+}
+async function preflight(base: RequestEvent, item: PreparedItem) {
+  const hooks = base.app.databases.webhooks;
+  const { action, request, requestInfo, ir } = item;
+  if (!hooks || !action || !request || requestInfo instanceof Error) {
+    return;
+  }
+  let collection: Collection;
+  try {
+    collection = findCachedCollectionByNameOrId(base.app, action.collection);
+  } catch {
+    return;
+  }
+  if (
+    !hooks.hasPolicy(writeEvent(action.handler), collection.id) &&
+    !(action.upsert && hooks.hasPolicy("onRecordUpdateRequest", collection.id))
+  ) {
+    return;
+  }
+  const handler = resolveHandler(base.app, action, ir, request, requestInfo);
+  const name = writeEvent(handler);
+  if (!hooks.hasPolicy(name, collection.id)) {
+    return;
+  }
+  const event = newItemEvent(base.app, base, request, item.infoContext);
+  const error = checkRecordRateLimit(event, collection, operation(handler));
+  if (error) {
+    return error;
+  }
+  const id = request.pathValue("id");
+  const data = hooks.projection(collection, handler === recordDelete ? null : requestInfo.body);
+  if (id) {
+    data.recordId = id;
+  }
+  // Sequential policy calls may outlast the HTTP idle timeout. Each call has its own deadline.
+  base.response.disableTimeout();
+  if (!(await hooks.allow(name, data))) {
+    return base.forbiddenError("", null);
+  }
+  item.approval = { collectionId: collection.id, name, id };
+}
 // wrapIO takes the place of upstream's optFinalizer: it sees the handler's reads and writes
 export function processInternalRequest(
   txApp: App,
@@ -718,22 +778,42 @@ export function processInternalRequest(
 
   const event = newItemEvent(txApp, base, request, infoContext);
 
+  const hooks = txApp.databases.webhooks;
+  const collectionId = hooks ? findCollectionId(txApp, action.collection) : "";
+  const name = writeEvent(handler);
+  const admission = recordAdmissionKey(collectionId, operation(handler));
+  // Earlier writes can flip a PUT between create and update. Never spend
+  // an approval on another operation or a newly matching collection.
+  if (
+    hooks &&
+    infoContext === RequestInfoContextBatch &&
+    (item.approval || hooks.hasPolicy(name, collectionId))
+  ) {
+    const approved = item.approval;
+    if (
+      !approved ||
+      approved.name !== name ||
+      approved.collectionId !== collectionId ||
+      approved.id !== request.pathValue("id")
+    ) {
+      return event.forbiddenError("", null);
+    }
+    event.set(admission, request);
+  }
+  const projection =
+    hooks &&
+    collectionId &&
+    handler !== recordDelete &&
+    !(requestInfo instanceof Error) &&
+    hooks.needsFields(name, collectionId)
+      ? hooks.projection(findCachedCollectionByNameOrId(txApp, action.collection), requestInfo.body)
+      : { collectionId };
   const out: ItemOutcome = {};
   runSync(collectResult(handler(event, wrapIO(txRecordIO(requestInfo, ir.files))), out));
-  const hooks = txApp.databases.webhooks;
   if (hooks) {
-    const collectionId = findCollectionId(txApp, action.collection);
-    const operation =
-      handler === recordCreate ? "create" : handler === recordUpdate ? "update" : "delete";
-    if (event.get(recordAdmissionKey(collectionId, operation)) === request) {
-      const name =
-        handler === recordCreate
-          ? "onRecordCreateRequest"
-          : handler === recordUpdate
-            ? "onRecordUpdateRequest"
-            : "onRecordDeleteRequest";
+    if (event.get(admission) === request) {
       hooks.synthetic(txApp.databases, name, {
-        collectionId,
+        ...projection,
         recordId: request.pathValue("id") || undefined,
         success: !(out.value instanceof Error) && event.response.status() < 400,
       });
@@ -779,6 +859,7 @@ function resolveHandler(
     }
   }
 
+  request.setPathValue("id", "");
   setMethod("POST");
   return recordCreate;
 }

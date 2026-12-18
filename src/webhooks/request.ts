@@ -26,9 +26,6 @@ export function webhookRequest(): Handler<RequestEvent> {
       if (!event) {
         return e.next();
       }
-      if (event === "onBatchRequest" && hooks.blocksBatch()) {
-        return e.forbiddenError("", null);
-      }
       const name = e.request.pathValue("collection");
       let collection;
       if (name) {

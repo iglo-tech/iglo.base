@@ -120,4 +120,4 @@ The dashboard's built-in API preview (`ui/src/apiPreview`) documents every endpo
 
 ## Operator-enabled webhook policy
 
-With [webhooks](15-webhooks.md) configured, the server refuses inbound requests carrying the webhook signature header. A denied or unavailable request policy gives 403, and enabling a record write request policy also blocks batch requests. Backup and mail policy failures follow the existing operation error paths. Delivery is disabled by default.
+With [webhooks](15-webhooks.md) configured, the server refuses inbound requests carrying the webhook signature header. A denied or unavailable request policy gives 403, and a batch item whose operation or target no longer matches its preflight approval rolls back the batch. Backup and mail policy failures follow the existing operation error paths. Delivery is disabled by default.
