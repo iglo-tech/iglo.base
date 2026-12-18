@@ -13,7 +13,7 @@ export function compileCommand(outfile: string, version = "", target = ""): Arra
     );
   }
 
-  // Platform packages avoid putting the canary's bun and bunx on PATH.
+  // Platform packages avoid putting the compiler's bun and bunx on PATH.
   const arch = process.arch === "arm64" ? "aarch64" : "x64";
   const compiler = resolve(import.meta.dir, `../node_modules/@oven/bun-linux-${arch}/bin/bun`);
   if (!existsSync(compiler)) {
