@@ -84,8 +84,8 @@ It sets `TMPDIR` to a fresh `/dev/shm/iglo-base-verify-<pid>` on Linux when `/de
 ```sh
 bun install --frozen-lockfile   # install
 bun run lint                    # builds sdk/dist types, then oxlint --deny-warnings (config: oxlint.config.ts, @cloudflare/oxlint-config, D44)
-bun run format:check            # oxfmt --check (bun run format writes)
-bun run typecheck               # tsc --noEmit
+bun run format:check            # bun fmt --check (bun run format writes)
+bun run typecheck               # bun check for the app, SDK and SDK tests
 scripts/verify --with-reference # everything below that a PR needs, fast (see above)
 bun run test                    # bun test --parallel (scripts/test.ts); builds the executable and tests it
 bun run build                   # scripts/build.ts: dashboard pack, then bun build --compile --aot of src/main.ts and the workers into dist/iglo-base (IGLO_VERSION sets the version)

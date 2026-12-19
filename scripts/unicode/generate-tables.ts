@@ -191,10 +191,7 @@ function rangesOf(points: Array<number>): string {
 writeFileSync(outFile, out);
 
 // format as the repository does, so a regenerated file passes format:check
-const fmt = Bun.spawnSync([
-  join(import.meta.dir, "..", "..", "node_modules", ".bin", "oxfmt"),
-  outFile,
-]);
+const fmt = Bun.spawnSync([process.execPath, "fmt", "--no-script", outFile]);
 if (fmt.exitCode !== 0) {
-  throw new Error(`oxfmt failed: ${fmt.stderr.toString()}`);
+  throw new Error(`bun fmt failed: ${fmt.stderr.toString()}`);
 }
