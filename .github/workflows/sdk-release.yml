@@ -198,8 +198,8 @@ jobs:
         if: steps.version.outputs.skip_all != 'true'
         run: |
           set -euo pipefail
-          bun x tsc --noEmit -p sdk/tsconfig.json
-          bun x tsc --noEmit -p sdk/test/tsconfig.json
+          bun check --no-script -p sdk/tsconfig.json
+          bun check --no-script -p sdk/test/tsconfig.json
       - name: Test
         if: steps.version.outputs.skip_all != 'true'
         run: bun test sdk/test

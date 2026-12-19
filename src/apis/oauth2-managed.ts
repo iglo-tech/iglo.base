@@ -197,12 +197,14 @@ function provision(c: Collection, user: Identity, values: Setup): AuthRecord {
       throw new Error("Invalid preset");
     }
     const type = field.type();
-    if (!(
-      (["text", "select"].includes(type) && typeof value === "string") ||
-      (type === "bool" && typeof value === "boolean") ||
-      (type === "number" && typeof value === "number" && Number.isFinite(value)) ||
-      (type === "json" && value !== null && typeof value === "object")
-    )) {
+    if (
+      !(
+        (["text", "select"].includes(type) && typeof value === "string") ||
+        (type === "bool" && typeof value === "boolean") ||
+        (type === "number" && typeof value === "number" && Number.isFinite(value)) ||
+        (type === "json" && value !== null && typeof value === "object")
+      )
+    ) {
       throw new Error("Invalid preset type");
     }
     record.set(key, value);
