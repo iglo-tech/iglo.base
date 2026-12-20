@@ -1,4 +1,4 @@
-# iglo.base
+# <img src="ui/public/images/logo.svg" width="36" height="36" align="center" alt=""> iglo.base
 
 **A self-hosted backend in one file: database, auth, file storage, realtime and an admin dashboard. Built on Bun and SQLite, and a drop-in replacement for [PocketBase](https://pocketbase.io) v0.42.3.**
 
@@ -44,7 +44,7 @@ Only Linux is supported; on other systems, run from source with Bun. Check the a
 ### Docker
 
 ```sh
-docker run -d --name iglo -p 8090:8090 -v iglo-data:/pb_data ghcr.io/iglo-tech/iglo.base:1.3.1
+docker run -d --name iglo -p 8090:8090 -v iglo-data:/pb_data ghcr.io/iglo-tech/iglo.base:1.3.2
 docker exec iglo /iglo-base superuser upsert admin@example.com 'a long password'
 ```
 

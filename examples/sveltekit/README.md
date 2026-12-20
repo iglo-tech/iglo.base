@@ -1,4 +1,4 @@
-# iglo.base SvelteKit example
+# <img src="../../ui/public/images/logo.svg" width="36" height="36" align="center" alt=""> iglo.base SvelteKit example
 
 The step-by-step guide for this app is the [SvelteKit section of the SSR guide](../../docs/ssr.md#sveltekit).
 

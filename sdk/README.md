@@ -1,4 +1,4 @@
-iglo.base JavaScript SDK
+<img src="https://raw.githubusercontent.com/iglo-tech/iglo.base/main/ui/public/images/logo.svg" width="36" height="36" align="center" alt=""> iglo.base JavaScript SDK
 ======================================================================
 
 JavaScript SDK (browser, Node, Deno, Bun and React Native) for the [iglo.base](https://github.com/iglo-tech/iglo.base) API.
