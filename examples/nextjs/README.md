@@ -1,4 +1,4 @@
-# iglo.base with Next.js (App Router)
+# <img src="../../ui/public/images/logo.svg" width="36" height="36" align="center" alt=""> iglo.base with Next.js (App Router)
 
 The step-by-step guide for this app is the [Next.js section of the SSR guide](../../docs/ssr.md#nextjs).
 

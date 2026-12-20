@@ -16,7 +16,7 @@ This directory is upstream PocketBase v0.42.3's `ui/` (commit `c5003ce63deee71cc
 ## Branding (D17)
 
 6. **Page title:** `index.html` `<title>` is `iglo.base`.
-7. **Logo and favicons:** `public/images/logo.svg`, `logo_white.svg`, `favicon.png` and `favicon_prod.png` are the iglo.base monogram (same sizes as upstream's files).
+7. **Logo and favicons:** `public/images/logo.svg`, `logo_white.svg`, `favicon.png` and `favicon_prod.png` are the iglo.base database and dot (same sizes as upstream’s files). The production favicon reverses the colours.
 8. **Product name in dashboard text:** "PocketBase" becomes "iglo.base" in `src/auth/pageInstaller.js` (page title), `src/settings/storage/pageStorageSettings.js`, `src/settings/mail/pageMailSettings.js`, `src/settings/backups/pageBackupsSettings.js`, `src/settings/sync/pageExportCollections.js`, `src/settings/application/trustedProxyAccordion.js` (5 places), `src/collections/oauth2/larkOptions.js` and `src/collections/collectionRulesTab.js`. The `PocketBase` JS SDK class and the API preview code samples (`src/apiPreview/`) are unchanged: they name the SDK, not the product.
 9. **Footer:** `src/store.js` labels the version link `iglo.base <version>`.
 10. **Documentation links (`.env`):** `PB_DOCS_URL` and the `PB_*_DOCS` links point at iglo.base's documentation in this repository (`https://github.com/iglo-tech/iglo.base/tree/main/docs`, [open question 1](../docs/design/11-open-questions.md); the pages are written in M7.2). The SDK links stay.

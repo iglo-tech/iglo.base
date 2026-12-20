@@ -454,9 +454,17 @@ describe("the ticker", () => {
     const time = fakeTime("2030-01-01T00:00:00Z");
     const c = new Cron(time.config);
     let started = 0;
+    const second = Promise.withResolvers<void>();
+    const first = Promise.withResolvers<void>();
     const { promise: released, resolve: release } = Promise.withResolvers<void>();
     c.add("slow", "* * * * *", async () => {
       started++;
+      if (started === 1) {
+        first.resolve();
+      }
+      if (started === 2) {
+        second.resolve();
+      }
       await released;
     });
 
@@ -464,11 +472,11 @@ describe("the ticker", () => {
     time.advance(minute);
     // the tick has returned before the job ran
     expect(started).toBe(0);
-    await Bun.sleep(0);
+    await first.promise;
     expect(started).toBe(1);
 
     time.advance(minute);
-    await Bun.sleep(0);
+    await second.promise;
     expect(started).toBe(2);
 
     c.stop();
