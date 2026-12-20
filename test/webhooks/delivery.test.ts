@@ -1,3 +1,4 @@
+import { rejects } from "node:assert/strict";
 import type { TextField } from "@/fields/text";
 import { runCli } from "@/cli/root";
 import { fixtureCopy, waitFor } from "@test/notify/support";
@@ -611,7 +612,7 @@ test("signed backup and mail vetoes precede all external work", async () => {
         .newMailClient()
         .send({ from: { name: "", address: "" }, to: [], subject: "secret", html: "secret" }),
   ]) {
-    expect(request()).rejects.toThrow("Webhook policy refused");
+    await rejects(request(), /Webhook policy refused/);
   }
   expect(received.map((e) => e.event).toSorted()).toEqual(names.toSorted());
   expect(JSON.stringify(received)).not.toMatch(/secret|private|pass/);

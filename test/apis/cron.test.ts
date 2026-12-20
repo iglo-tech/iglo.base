@@ -189,15 +189,19 @@ describe("TestCronsRun", () => {
   test("the POST answers without waiting, and the job may overlap itself", async () => {
     const app = await open();
     let started = 0;
+    const second = Promise.withResolvers<void>();
     const { promise: released, resolve: release } = Promise.withResolvers<void>();
     app.cron.add("slow", "* * * * *", async () => {
       started++;
+      if (started === 2) {
+        second.resolve();
+      }
       await released;
     });
 
     expect((await send(app, "POST", "/api/crons/slow")).status).toBe(204);
     expect((await send(app, "POST", "/api/crons/slow")).status).toBe(204);
-    await Bun.sleep(0);
+    await second.promise;
     expect(started).toBe(2);
     release();
   });

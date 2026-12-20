@@ -1605,7 +1605,7 @@ describe("TestConsumeArray", () => {
     ["everything array", raw(`[], {}, true, false, null, 1, "abc"]`), 36],
     ["everything array v2", raw(`[1,2,3], {"a":"b"}, true, false, null, 1, "abc"]`), 48],
     ['escaped "', raw(String.raw`"\""]`), 5],
-    ["hex", raw(String.raw`"ꙭ"]`), 9],
+    ["hex", raw('"\\ua66d"]'), 9],
     ["unfinished string", raw(String.raw`"\uFFF`), 0],
   ];
 
