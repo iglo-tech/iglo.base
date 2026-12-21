@@ -287,7 +287,21 @@ describe("every OAuth2 collection is managed", () => {
     expect(finished.headers.get("location")).toBe(`${app.origin}/signed-in`);
     expect((await other.open(othersLocation)).status).toBe(303);
 
-    // the handoff belongs to the browser too
+    // the handoff belongs to the browser and the configured origin too
+    for (const [query, init] of [
+      ["", {}],
+      ["", { headers: { origin: "null" } }],
+      ["", { headers: { origin: "https://other.example" } }],
+      ["?redirect_uri=https://other.example", { headers: { origin: app.origin } }],
+      ["", { headers: { origin: app.origin }, body: "{}" }],
+    ] as Array<[string, RequestInit]>) {
+      const response = await fetch(`${app.url}${users}/oauth2/session${query}`, {
+        ...init,
+        method: "POST",
+        headers: { ...(init.headers as Record<string, string>), cookie: initiator.cookies },
+      });
+      expect(response.status).toBe(403);
+    }
     expect((await app.redeem(new Browser())).status).toBe(403);
     const replayed = new Browser();
     expect((await replayed.open(location)).status).toBe(403);
@@ -418,17 +432,28 @@ test("a code relayed for an unmanaged collection cannot finish a managed sign-in
 test("the cookies of an HTTPS origin are host-only, Secure, HttpOnly and SameSite=Lax", async () => {
   const app = await fixture({ unmanaged: false, publicOrigin: "https://app.example" });
   try {
-    const response = await fetch(`${app.url}${users}/oauth2/start`, {
+    const browser = new Browser();
+    const started = await browser.open(`${app.url}${users}/oauth2/start`, {
       method: "POST",
       headers: { origin: app.origin },
     });
-    expect(response.status).toBe(200);
-    const binding = response.headers.getSetCookie().find((c) => c.includes("iglo_state_")) ?? "";
-    expect(binding).toStartWith("__Host-iglo_state_");
-    for (const attribute of ["Path=/", "Secure", "HttpOnly", "SameSite=Lax"]) {
-      expect(binding.split("; ")).toContain(attribute);
+    const { url } = (await started.json()) as { url: string };
+    const location = await app.consent(new URL(url), "owner@example.com");
+    const finished = await browser.open(location.replace(app.origin, app.url));
+    expect(finished.status).toBe(303);
+    for (const [response, kind] of [
+      [started, "state"],
+      [finished, "session"],
+    ] as const) {
+      const cookie = response.headers
+        .getSetCookie()
+        .find((line) => line.startsWith(`__Host-iglo_${kind}_${managedId}=`) && /=[^;]/.test(line));
+      const attributes = cookie?.split("; ") ?? [];
+      for (const attribute of ["Path=/", "Secure", "HttpOnly", "SameSite=Lax"]) {
+        expect(attributes, kind).toContain(attribute);
+      }
+      expect(cookie).not.toContain("Domain=");
     }
-    expect(binding).not.toContain("Domain=");
   } finally {
     await app.close();
   }

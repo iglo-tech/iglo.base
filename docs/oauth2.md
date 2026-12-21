@@ -54,7 +54,7 @@ State lasts five minutes and a ticket lasts one minute. Cookies are HttpOnly and
 ## What the server guarantees
 
 - **One browser.** `start` binds the state to a random HttpOnly cookie. A callback opened in another browser is refused, whatever its client address, and leaves the original sign-in usable. Nobody can make a visitor finish somebody else's sign-in, because the visitor's browser does not have that cookie. The handoff is redeemed only with its own cookie, by a request from the configured origin.
-- **One use.** The state, the code and the handoff each work once. A repeated callback or redemption is refused.
+- **One use.** The server accepts the state and the handoff once, so a repeated callback or redemption is refused. Single use of the authorization code itself is up to the provider.
 - **The verifier stays on the server.** `start` returns only the provider URL with the S256 challenge. The redirect URI comes from the configuration, and `start` refuses a body or a query.
 - **No ordinary flow beside it.** For the collection, under its name or ID, `auth-methods` lists no OAuth2 provider and `auth-with-oauth2` is refused. Neither these endpoints nor the managed ones run in a batch.
 - **No popup relay.** While every collection with OAuth2 enabled is managed, `/api/oauth2-redirect` hands no provider response to a realtime client and always answers with its failure page.
