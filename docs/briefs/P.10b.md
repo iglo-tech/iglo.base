@@ -19,6 +19,6 @@ Middleware chain second `next()` and the cached `RequestInfo` body (upstream beh
 
 ## Verification
 
-Targeted `bun test <files>` while working. The full `bun run check` and then `bun run test:reference` run once at the end, each wrapped in the host's heavy-check lock (three P.10 workers share the host): `flock /home/t3-code/.local/state/iglo-base-cos/heavy-check.lock bun run check`, and the same for `test:reference` (background Bash plus Monitor; it takes over 10 minutes).
+Targeted `bun test <files>` while working. The full `bun run check` and then `bun run test:reference` run once at the end, each wrapped in the host's heavy-check lock (three P.10 workers share the host): `flock ~/.local/state/iglo-base-cos/heavy-check.lock bun run check`, and the same for `test:reference` (background Bash plus Monitor; it takes over 10 minutes).
 
 Worker rules from `docs/design/12-work-plan.md` and the worker instructions in `docs/chief-of-staff.md` apply. Branch `task/P.10b-server-lifecycle-state`, one PR titled "P.10b: State fixes: server lifecycle" against `main`; do not merge.

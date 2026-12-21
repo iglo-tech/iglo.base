@@ -1,6 +1,6 @@
 # Decisions
 
-Short records. Each one says what was decided, why, and what was considered instead. Change a decision by editing its record and noting the date.
+Short records. Each one says what was decided, why, and what was considered instead. Change a decision by editing its record and noting the date. Numbers are not reused; a missing number is a removed decision.
 
 ## D1. Port of PocketBase v0.41.0, not a tracking fork
 
@@ -215,12 +215,12 @@ Decided by the owner on 2026-10-28. Amended by [D35](#d35-linux-only): darwin-ar
 - **Consequence:** (done in P.2, [D34](#d34-macos-sqlite-built-embedded-and-loaded-arm64-and-darwin-releases)) workers, fixers and the council do not investigate or fix macOS-only behavior before 1.0. Code that already handles macOS (for example `legacy_alter_table=OFF`, read-only WAL fixtures) stays. Amends D18.
 
 
-## D25. One cross-lab reviewer, local verification only
+## D25. One independent reviewer, local verification only
 
-Decided by the owner on 2026-10-29. The reviewer model and the ban on Claude reviews are replaced by D29; local verification stands.
+Decided by the owner on 2026-10-29. Amended on 2026-11-01 (findings and approvals backed by probes) and 2026-11-07 (the lead and the reviewer only judge).
 
-- **Decision:** each PR is reviewed by one reviewer from another lab than the lead: GPT-6.1 Sol at xhigh reasoning. The council is the lead and that reviewer: a PR merges when both agree, that is, the reviewer approves the head, or the lead and the reviewer agree that every remaining finding is out of scope (logged in the hardening backlog in `docs/status.md`). No Claude agent reviews Claude work. Verification is local: the worker, fixer and reviewer run `bun run check` and `bun run test:reference` on this host. CI is not a merge gate and runs only on demand (`workflow_dispatch`).
-- **Why:** the Claude reviewer approved almost every head (about 38 approvals and 13 change requests over PRs #1–#28) while Sol raised most findings, so a second Claude review mostly re-checked Claude's own work. CI repeated the local runs on the same single environment and only added waiting.
+- **Decision:** each PR is reviewed by one independent reviewer, always a fresh agent that did not work on the change. The council is the lead and that reviewer: a PR merges when both agree, that is, the reviewer approves the head, or the lead and the reviewer agree that every remaining finding is out of scope (logged in the hardening backlog in `docs/status.md`). The lead and the reviewer only judge; coding, small fixes included, goes to workers and fixers. The reviewer backs findings with probes, and an approval says what was probed. Verification is local: the worker, fixer and reviewer run `bun run check` and `bun run test:reference` on this host. CI is not a merge gate and runs only on demand (`workflow_dispatch`).
+- **Why:** a second review mostly re-checked the same work. CI repeated the local runs on the same single environment and only added waiting.
 - **Consequence:** replaces the two-member council in the [work plan](12-work-plan.md) and the [runbook](../chief-of-staff.md). Amends D24 (CI is no longer run on every push).
 
 ## D26. Compatible results, not ported implementations
@@ -248,14 +248,6 @@ Decided by agents on 2026-10-30, for owner review (M3.3 brief).
 - **Decision:** `POST /api/batch` has two phases. Before the transaction, everything asynchronous runs: reading and binding the body, reading uploaded files (first bytes, spill per D27), building each item's request and request info. Then one `runInTransaction` runs all items synchronously on `txApp`, where reads already stay on the transaction's connection (D8). The record create, update and delete handlers keep one implementation of their rule and save steps, with the reads behind a small seam: the read pool on the routes, the transaction's builders in a batch. The lead does not prescribe the seam's form, but rule logic is never copied into a second path.
 - **Why:** D8 keeps transactions synchronous on the single write connection. An `await` inside an open transaction would let other requests' writes join it, and queueing every write behind an async gate would change every write path. A batch's items must see each other's uncommitted writes, so they cannot read through the pool.
 - **Costs:** the event loop is blocked while a batch runs, bounded by `batch.maxRequests` and the items' work, and upstream's `batch.timeout` cannot interrupt a running item. The deadline is checked between items and before commit: past it the batch rolls back with upstream's error, but late. This goes into the deliberate differences.
-
-## D29. Anthropic models only
-
-Direction from the owner on 2026-11-01, including the reviewer model; its effort was decided by agents on 2026-11-01, for owner review.
-
-- **Decision:** every agent on this project runs on an Anthropic model. The reviewer is Claude Opus 5.5 at high effort, always a fresh agent that did not work on the task. Fable 5.1 was the first choice for a few minutes; the owner replaced it because its credits are limited. The council and its merge rule stay as in D25.
-- **Why:** `gpt-6.1-sol` stopped working on this host on 2026-10-31 (`model_not_found`) and M5.3's review stalled on it. D25 recorded that Claude reviewers approved almost every head, so the reviewer instructions now require findings backed by probes, and an approval must say what was probed.
-- **Consequence:** replaces the reviewer part of D25 in the [work plan](12-work-plan.md) and the [runbook](../chief-of-staff.md). Sol's earlier reviews stand.
 
 ## D30. No TLS in the app
 
@@ -331,16 +323,6 @@ Tasks P.11 and P.12, owner direction 2026-11-07: "I want own the SDK, start with
 - **Considered:** a separate repository (rejected by the owner); the unscoped `iglo.base` (matched the project and was free on 2026-11-07; replaced on 2026-11-12, see below); a scoped `@iglo-tech/...` name (rejected on 2026-11-07 because it needs an npm organization, which the owner later chose as `iglo.tech`); GitHub Packages (consumers would need registry auth even for a public package).
 - **Amended 2026-11-12 (owner):** package name `@iglo.tech/iglo.base` (owner, 2026-11-12), published under the npm organization `iglo.tech`; replaces `iglo.base`. The package is public (`publishConfig.access`). Owner decision: no npm tokens. The first publish is manual, with the owner's interactive `npm login` and `npm logout` afterwards, so the `NPM_TOKEN` bootstrap described under **Versions** is withdrawn; the trusted publisher then validates within 2 days with a throwaway prerelease. Task P.14; [releasing.md](../releasing.md#one-time-npm-setup).
 
-## D37. Gemini 3.8 Flash does the coding
-
-Owner direction 2026-11-07: "offload more work to Gemini Flash 3.8, so any coding, testing etc. should be done by this model, Opus 5.5 is just for making sure the stuff was delivered the right way, there are no gaps, no code quality issues"; switch whenever possible without stopping running tasks. Amends [D29](#d29-anthropic-models-only).
-
-- **Decision:** workers, fixers and helpers run on Gemini 3.8 Flash (`antigravity` provider, high thinking). The lead (Claude Opus 5.5, medium) and the reviewer (Claude Opus 5.5, high, a fresh agent) only judge: briefs, scope, review, gaps and code quality. The lead no longer makes small fixes itself; they go to a Gemini fixer.
-- **Switch:** agents already running when this was decided (the P.11 Sonnet worker) finish their run; every agent started after it uses Gemini.
-- **Why:** Claude usage limits are the constraint; coding is the bulk of the tokens.
-- **Consequence:** the council (D25) is unchanged. A Gemini worker or fixer that fails or hangs gets the usual one retry (runbook, Failures) on Gemini; agents do not fall back to Claude models for coding.
-- **Superseded for workers by [D39](#d39-haiku-55-does-the-coding)** (2026-11-07): coding moved to Claude Haiku 5.5.
-
 ## D38. SSR in the SDK
 
 Task P.13, owner direction 2026-11-07: SSR must work out of the box with any JavaScript framework, solved in the SDK with superuser clients in memory and a user client per request resumed from the cookie, no re-authentication per request, and the user record kept in the cookie. The browser-token and server-change choices were decided by the lead on 2026-11-07 (owner: "make up your mind"), for owner review. Design: [13-ssr.md](13-ssr.md).
@@ -350,14 +332,6 @@ Task P.13, owner direction 2026-11-07: SSR must work out of the box with any Jav
 - **Considered:** a JavaScript-readable cookie for everyone (Supabase, PocketBase's advice): simpler, but any XSS steals a 7-day session; iglo.base reading the auth cookie itself: new API behavior and a CSRF surface on the server, and nothing in the design needs it; JWKS tokens: would change the token format.
 - **Consequence:** a revoked session can render as signed in for up to the cache TTL; data calls are unaffected. Apps without superuser credentials get the weaker readable cookie.
 - **Amended 2026-11-12 (owner):** package name `@iglo.tech/iglo.base` (owner, 2026-11-12), published under the npm organization `iglo.tech`; replaces `iglo.base`. The import paths are `@iglo.tech/iglo.base/ssr` and the subpaths under it (for example `@iglo.tech/iglo.base/ssr/browser`), in place of `iglo.base/ssr`. Task P.14.
-
-## D39. Haiku 5.5 does the coding
-
-Owner direction 2026-11-07 (22:53 UTC): "switch gemini to haiku 5.5". Amends [D37](#d37-gemini-38-flash-does-the-coding).
-
-- **Decision:** workers, fixers and helpers run on Claude Haiku 5.5 (`claudeAgent` provider, high effort) instead of Gemini 3.8 Flash. The lead and the reviewer stay on Claude Opus 5.5 and still only judge.
-- **Switch:** the P.13b round-1 Gemini fixer had already stopped on the Antigravity quota; its uncommitted work was pushed as a WIP commit and a Haiku fixer continues it. Every agent started after this uses Haiku.
-- **Consequence:** coding now spends Claude usage too, so Claude usage or rate limits pause the whole pipeline (runbook, Pace). No fallback to Gemini or other models.
 
 ## D40. Schema as code
 
@@ -459,10 +433,3 @@ Owner request 2026-12-12 (CI speedup across the owner's repositories). Amends [D
 - **Decision:** `ci.yml` runs, per platform, `scripts/verify --shard=K/2` and `scripts/verify --reference-only --shard=K/2` as four parallel jobs instead of one sequential `scripts/verify --with-reference`; the shards (`bun test --shard`, balanced by `test/timings.json`) of a platform run every test file once. `release.yml` skips its linux-x64 `bun run check` when a `ci.yml` run succeeded on exactly the tagged commit, and runs it otherwise (no run, or an API error). Linux jobs that do real work first run `lockyer-labs/github-actions-hacks`, pinned by SHA, with `docker: false`.
 - **Why:** the same checks with about a third of the wall time (631 s → 181 s in the measuring runs, one each), for about 12% more runner time (setup and the test executable build repeat per job). A CI pass on the commit already covers `bun run check` on both platforms, plus `test:reference`.
 - **Consequence:** CI stays on demand and is not a merge gate (D25). A release whose commit had no CI pass runs the check as before.
-
-## D46. Opus 5.6 leads and reviews
-
-Owner direction 2026-12-21: move from Claude Opus 5.5 to Claude Opus 5.6 everywhere. Amends the model named in [D29](#d29-anthropic-models-only), [D37](#d37-gemini-38-flash-does-the-coding) and [D39](#d39-haiku-55-does-the-coding).
-
-- **Decision:** the lead and the reviewer run on Claude Opus 5.6 (`claude-opus-5-6`, `claudeAgent` provider) instead of Claude Opus 5.5. Efforts stay the same: medium for the lead, high for the reviewer.
-- **Unchanged:** all other roles. Workers, fixers and helpers stay on Claude Haiku 5.5 at high effort (D39); the council and its merge rule stay as in D25.

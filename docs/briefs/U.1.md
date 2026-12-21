@@ -5,7 +5,7 @@ Written by the chief of staff on 2026-11-20. Decision record: [D43](../design/10
 ## 1. Pin v0.42.3
 
 - `test/differential/upstream.lock`: tag `v0.42.3`, commit `c5003ce63deee71cc6821f338f0d4e1994b3db40`, download base `https://ganigeorgiev.com/meta/pocketbase/pocketbase/download/v0.42.3`, the `pocketbase_0.42.3_*` archives. Download each archive from the forge, compute its SHA-256 yourself and pin it (linux-x64, linux-arm64, darwin-arm64 as today). Nothing else in the lock changes.
-- `bun run upstream:prepare` then gives the v0.42.3 binary and source in `.upstream/`. Read upstream from there; `/home/t3-code/upstream/pocketbase` stays at v0.41.0 and is useful only for `git diff`-style comparison by eye. The upstream diff for this task: `apis/base.go`, `apis/middlewares.go`, `apis/realtime.go`, `apis/record_auth_with_oauth2_redirect.go`, `core/base.go` (logger init and `__pbLogsCleanup__`), `core/log_query.go` (`CountLogs`), `tools/filesystem/filesystem.go`.
+- `bun run upstream:prepare` then gives the v0.42.3 binary and source in `.upstream/`. Read upstream from there; `~/upstream/pocketbase` stays at v0.41.0 and is useful only for `git diff`-style comparison by eye. The upstream diff for this task: `apis/base.go`, `apis/middlewares.go`, `apis/realtime.go`, `apis/record_auth_with_oauth2_redirect.go`, `core/base.go` (logger init and `__pbLogsCleanup__`), `core/log_query.go` (`CountLogs`), `tools/filesystem/filesystem.go`.
 
 ## 2. Port the server changes
 
