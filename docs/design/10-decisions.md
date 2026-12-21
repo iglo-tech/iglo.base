@@ -220,7 +220,7 @@ Decided by the owner on 2026-10-28. Amended by [D35](#d35-linux-only): darwin-ar
 Decided by the owner on 2026-10-29. Amended on 2026-11-01 (findings and approvals backed by probes) and 2026-11-07 (the lead and the reviewer only judge).
 
 - **Decision:** each PR is reviewed by one independent reviewer, always a fresh agent that did not work on the change. The council is the lead and that reviewer: a PR merges when both agree, that is, the reviewer approves the head, or the lead and the reviewer agree that every remaining finding is out of scope (logged in the hardening backlog in `docs/status.md`). The lead and the reviewer only judge; coding, small fixes included, goes to workers and fixers. The reviewer backs findings with probes, and an approval says what was probed. Verification is local: the worker, fixer and reviewer run `bun run check` and `bun run test:reference` on this host. CI is not a merge gate and runs only on demand (`workflow_dispatch`).
-- **Why:** a second review mostly re-checked the same work. CI repeated the local runs on the same single environment and only added waiting.
+- **Why:** one of the two council members approved almost every head (about 38 approvals and 13 change requests over PRs #1–#28) while the other raised most findings, so the second review added little. For the same reason findings and approvals must be backed by probes. CI repeated the local runs on the same single environment and only added waiting.
 - **Consequence:** replaces the two-member council in the [work plan](12-work-plan.md) and the [runbook](../chief-of-staff.md). Amends D24 (CI is no longer run on every push).
 
 ## D26. Compatible results, not ported implementations

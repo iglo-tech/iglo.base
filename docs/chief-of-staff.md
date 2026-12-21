@@ -70,9 +70,9 @@ PR: <URL>, head commit <SHA>, task <id> from docs/design/12-work-plan.md (brief:
 - A blocking finding names the file and line, the realistic client and request, and the concrete failure. Malformed or hand-crafted input that is handled safely (no crash, no partial data, no rule bypass, bounded memory) but answered differently from upstream is not blocking (D26): list it under "Backlog". No optional style changes.
 - Before starting any server or app, check that its port is free, and send requests only to processes you started. Other services on this host (Docker containers of other projects) use fixed ports.
 - Post exactly one PR comment, starting with the first line
-  COUNCIL <your model> VERDICT: APPROVE <SHA>
+  COUNCIL reviewer VERDICT: APPROVE <SHA>
   or
-  COUNCIL <your model> VERDICT: CHANGES <SHA>
+  COUNCIL reviewer VERDICT: CHANGES <SHA>
   followed by the blocking findings, then "Backlog" items if any. Then reply with the same verdict line.
 ```
 

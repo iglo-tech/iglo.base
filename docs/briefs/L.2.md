@@ -18,7 +18,7 @@ Written by the chief of staff on 2026-11-21. Owner request 2026-11-21: fix all t
 - **Raw JSON stays raw** (AGENTS.md). Never parse and re-stringify to satisfy a rule.
 - **Hot paths.** If a fix adds runtime work in the database layer, filters, realtime or file handling (anything beyond types), measure before and after and store it under `docs/perf/` (AGENTS.md). Pure type changes need no measurement.
 - `// oxlint-disable-next-line <rule> -- <reason>` only where a fix would break one of the points above; count them per rule in the PR body. A rule may be narrowed by a file override only for the same reasons, listed in the PR body with its count.
-- One commit per rule (or small group of related rules). Subagents on your model for bulk work are fine; you check their output.
+- One commit per rule (or small group of related rules). Subagents for bulk work are fine; you check their output.
 - Tests: no test may be weakened. Test files get the preset's test relaxations already; findings that remain in tests are fixed the same way.
 
 ## L.2 specifics
