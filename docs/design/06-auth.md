@@ -31,7 +31,7 @@ See [Data compatibility](03-data-compatibility.md#tokens) for the format. Rules 
 
 ## Managed OAuth2
 
-[Server-managed OAuth2](../oauth2.md) adds a fixed same-origin code flow and a signed, synchronous signup/login decision outside the transaction. Router-local state binds PKCE and a single-use handoff to the browser. The callback checks a verified subject and email, applies trusted fields only to a new account, and commits the validated account, link and auth-rule check together. Existing records stay unchanged. Session redemption uses the normal auth response, including MFA. The collection ID selects the policy for every route alias. No additional storage or user code runs in the server.
+[Server-managed OAuth2](../oauth2.md) adds a fixed same-origin code flow and a signed, synchronous signup/login decision outside the transaction. Router-local state binds PKCE and a single-use handoff to the browser. The callback checks a verified subject and email, applies trusted fields only to a new account, and commits the validated account, link and auth-rule check together. Existing records stay unchanged. Session redemption uses the normal auth response, including MFA. The collection ID selects the policy for every route alias. No additional storage or user code runs in the server. The ordinary popup relay is off while every OAuth2-enabled collection is managed ([D47](10-decisions.md#d47-managed-oauth2-turns-the-popup-relay-off)).
 
 ## OAuth2 providers
 

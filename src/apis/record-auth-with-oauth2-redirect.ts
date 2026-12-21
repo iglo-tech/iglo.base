@@ -7,6 +7,8 @@
 
 import { requestEventKeySkipSuccessActivityLog } from "@/middlewares/activity-logger";
 import type { RequestEvent } from "@/app/event-request";
+import { CollectionTypeAuth } from "@/collections/collection-model";
+import { findAllCollections } from "@/collections/collection-query";
 import { findOAuth2RedirectClient, sendOAuth2Redirect } from "@/realtime/realtime";
 import { oauth2SubscriptionTopic } from "@/realtime/realtime";
 import type { HandlerResult } from "@/server/handler";
@@ -44,9 +46,24 @@ type OAuth2RedirectData = {
   AppleUser: string;
 };
 
-export async function oauth2SubscriptionRedirect(e: RequestEvent): Promise<HandlerResult> {
+// managed: the collections of IGLO_OAUTH2. Their flow has its own callback, so
+// the relay answers only while another collection still uses the ordinary flow.
+export async function oauth2SubscriptionRedirect(
+  e: RequestEvent,
+  managed: ReadonlyMap<string, unknown>,
+): Promise<HandlerResult> {
   // SkipSuccessActivityLog
   e.set(requestEventKeySkipSuccessActivityLog, true);
+
+  if (
+    managed.size > 0 &&
+    !findAllCollections(e.app, CollectionTypeAuth).some(
+      (c) => c.oauth2.enabled && !managed.has(c.id),
+    )
+  ) {
+    e.app.logger.warn("The OAuth2 popup redirect is off: every OAuth2 collection is managed");
+    return failureRedirect(e);
+  }
 
   const data: OAuth2RedirectData = { State: "", Code: "", Error: "", AppleUser: "" };
 

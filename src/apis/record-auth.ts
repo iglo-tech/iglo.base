@@ -39,14 +39,15 @@ export function bindRecordAuthApi(
   rg: RouterGroup<RequestEvent>,
   options: RecordAuthOptions = {},
 ): void {
+  const policies = oauthPolicies(app);
+
   // global oauth2 subscription redirect handler
-  rg.GET("/oauth2-redirect", oauth2SubscriptionRedirect);
+  rg.GET("/oauth2-redirect", (e) => oauth2SubscriptionRedirect(e, policies));
   // add again as POST in case of response_mode=form_post
-  rg.POST("/oauth2-redirect", oauth2SubscriptionRedirect);
+  rg.POST("/oauth2-redirect", (e) => oauth2SubscriptionRedirect(e, policies));
 
   const sub = rg.group("/collections/{collection}");
 
-  const policies = oauthPolicies(app);
   if (policies.size) {
     bindManagedOAuth(app, sub, policies);
   }

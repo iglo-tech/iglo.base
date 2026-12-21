@@ -5,7 +5,7 @@ Use this flow when account creation needs a trusted decision and a complete init
 ## Configure a collection
 
 1. Listing a collection in `IGLO_OAUTH2` makes its record create, update and delete superuser-only, over the records API and batch, whatever its stored rules say. The stored rules are not rewritten, and a later rule change does not reopen these writes. Managed provisioning, superuser and dashboard writes, migrations, password login, verification, password reset, email change confirmation and unlinking (`_externalAuths`) keep working. Set the create, update and delete rules to locked (`null`) anyway, so they stay locked if the configuration is removed. Audit manage and list/view rules separately. Keep privileged fields inaccessible to untrusted writers. Leave password authentication enabled if needed. Configure an auth rule that checks stored account eligibility. A locked auth rule denies login.
-2. Configure Google or one of `oidc`, `oidc2`, `oidc3` on that collection with its own client ID and secret. Use a provider supporting S256 PKCE, client credentials in the token POST body, JSON access tokens and a Bearer UserInfo endpoint with a stable `sub`, `email` and boolean `email_verified`. Pin all three endpoints to the intended issuer. Use HTTPS with no query or fragment. Only loopback tests may use HTTP on 127.0.0.1. Register exactly `https://app.example/api/collections/_pb_users_auth_/oauth2/callback` for the example below. Never repoint a provider name to another issuer while its links exist.
+2. Configure Google or one of `oidc`, `oidc2`, `oidc3` on that collection with its own client ID and secret. Use a provider supporting S256 PKCE, client credentials in the token POST body, JSON access tokens and a Bearer UserInfo endpoint with a stable `sub`, `email` and boolean `email_verified`. Pin all three endpoints to the intended issuer. Use HTTPS with no query or fragment. Only loopback tests may use HTTP on 127.0.0.1. Register exactly `https://app.example/api/collections/_pb_users_auth_/oauth2/callback` for the example below. Never repoint a provider name to another issuer while its links exist. Use a provider client of its own for the managed collection, with that callback as its only redirect URI ([why](#redirect-uris)).
 3. Serve the application and API at one origin behind TLS. Set `IGLO_OAUTH2` to a JSON array, one entry per immutable collection ID. Supply a separate random secret of at least 32 characters per app in its named environment variable. The example assumes the listed custom fields already exist.
 
 ```json
@@ -51,6 +51,27 @@ The session POST consumes the HttpOnly cookie, checks the link and account again
 
 State lasts five minutes and a ticket lasts one minute. Cookies are HttpOnly and SameSite=Lax, with Secure and the __Host- prefix on HTTPS. One outstanding browser login per collection, one serving process per database. State and tickets expire on restart. The router caps outstanding entries at 4096. Rate-limit the auth endpoints. Concurrent signups on one collection can receive 403 while the first check is outstanding. Restart from the button after failure. A lost response after commit becomes an existing-account login on retry.
 
+## What the server guarantees
+
+- **One browser.** `start` binds the state to a random HttpOnly cookie. A callback opened in another browser is refused, whatever its client address, and leaves the original sign-in usable. Nobody can make a visitor finish somebody else's sign-in, because the visitor's browser does not have that cookie. The handoff is redeemed only with its own cookie, by a request from the configured origin.
+- **One use.** The server accepts the state and the handoff once, so a repeated callback or redemption is refused. Single use of the authorization code itself is up to the provider.
+- **The verifier stays on the server.** `start` returns only the provider URL with the S256 challenge. The redirect URI comes from the configuration, and `start` refuses a body or a query.
+- **No ordinary flow beside it.** For the collection, under its name or ID, `auth-methods` lists no OAuth2 provider and `auth-with-oauth2` is refused. Neither these endpoints nor the managed ones run in a batch.
+- **No popup relay.** While every collection with OAuth2 enabled is managed, `/api/oauth2-redirect` hands no provider response to a realtime client and always answers with its failure page.
+- **No client address.** None of these checks uses the client IP, so a wrong trusted proxy header does not weaken them. It still affects rate limits, logs and the superuser IP list ([reverse proxy](operations.md#reverse-proxy-with-tls)).
+
+`test/apis/oauth2-browser-binding.test.ts` checks these over HTTP.
+
+### Redirect URIs
+
+The provider sends a code to any redirect URI registered for the client, so every extra one widens who can receive codes. Remove `https://<host>/api/oauth2-redirect` and any other callback of the ordinary flow from the provider client when the managed flow takes over, in the same maintenance window. The old sign-in stops working at that moment anyway, because the server refuses the ordinary exchange. Do not keep the URIs for a rollback: add them back only if you roll back. A separate client for the managed collection never has them. Google returns the same `sub` for every client, so existing links keep working. Check this first for a provider that issues a different subject per client.
+
+### Managed and ordinary collections on one server
+
+The popup relay is shared by the whole server. It stays on while any unmanaged collection has OAuth2 enabled, including one nobody uses, so disable OAuth2 where it is not needed. A code relayed for the ordinary flow cannot finish a managed sign-in: the managed token request names the managed callback, and the provider refuses a code issued for another redirect URI. That check is the provider's, so give the collections separate clients and keep the ordinary redirect URIs off the managed one.
+
+An unmanaged collection keeps PocketBase's flow, where the client holds the state and the verifier. The server cannot tell which browser started a sign-in, and `--origins` or the address check do not replace that. Manage every collection whose accounts matter. If one must stay unmanaged, set `--origins` to your own sites and let only the reverse proxy reach the server.
+
 ## Signed decision
 
 The server POSTs UTF-8 JSON. For example, a signup has this shape.
@@ -72,6 +93,8 @@ Identity and collection version are checked again inside the write transaction. 
 ## Migration and fixtures
 
 Ordinary OAuth2 still follows the collection's create rule. By default new signups with nonempty `createData` and attempts to authenticate an unverified local account are refused. New links and signups also require a verified provider email. Google and OIDC require a matching subject, email and boolean verification claim. Apple also supports the string `"true"`. GitHub, Gitea, Bitbucket, Discord, GitLab, Kakao, LiveChat, Patreon and Monday use their adapter's verification check. Other profile addresses cannot establish ownership. Existing subject links to verified accounts still work without copying an unverified email. Existing verified logins ignore signup data. For an audited transition only, `IGLO_OAUTH2_UPSTREAM_COMPAT` accepts comma-separated collection IDs and restores PocketBase's client signup data and unverified-account reset behavior for those unmanaged collections. That includes identity overrides. Never enable it for untrusted clients. Managed collections always refuse the legacy exchange across HTTP, popup, code, SSR and deprecated SDK overloads. Their auth-methods response omits legacy provider discovery.
+
+When a collection moves from the ordinary flow to the managed one, its existing sessions and provider links stay valid. To end the sessions, change the collection's auth token secret. Review accounts with an unexpected or second provider link before the switch, and remove the [old redirect URIs](#redirect-uris) with it.
 
 ### One-time allowance history
 
