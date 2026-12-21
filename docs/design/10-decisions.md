@@ -459,3 +459,10 @@ Owner request 2026-12-12 (CI speedup across the owner's repositories). Amends [D
 - **Decision:** `ci.yml` runs, per platform, `scripts/verify --shard=K/2` and `scripts/verify --reference-only --shard=K/2` as four parallel jobs instead of one sequential `scripts/verify --with-reference`; the shards (`bun test --shard`, balanced by `test/timings.json`) of a platform run every test file once. `release.yml` skips its linux-x64 `bun run check` when a `ci.yml` run succeeded on exactly the tagged commit, and runs it otherwise (no run, or an API error). Linux jobs that do real work first run `lockyer-labs/github-actions-hacks`, pinned by SHA, with `docker: false`.
 - **Why:** the same checks with about a third of the wall time (631 s → 181 s in the measuring runs, one each), for about 12% more runner time (setup and the test executable build repeat per job). A CI pass on the commit already covers `bun run check` on both platforms, plus `test:reference`.
 - **Consequence:** CI stays on demand and is not a merge gate (D25). A release whose commit had no CI pass runs the check as before.
+
+## D46. Opus 5.6 leads and reviews
+
+Owner direction 2026-12-21: move from Claude Opus 5.5 to Claude Opus 5.6 everywhere. Amends the model named in [D29](#d29-anthropic-models-only), [D37](#d37-gemini-38-flash-does-the-coding) and [D39](#d39-haiku-55-does-the-coding).
+
+- **Decision:** the lead and the reviewer run on Claude Opus 5.6 (`claude-opus-5-6`, `claudeAgent` provider) instead of Claude Opus 5.5. Efforts stay the same: medium for the lead, high for the reviewer.
+- **Unchanged:** all other roles. Workers, fixers and helpers stay on Claude Haiku 5.5 at high effort (D39); the council and its merge rule stay as in D25.

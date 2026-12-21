@@ -11,15 +11,15 @@ How the [port plan](09-port-plan.md) is split into tasks that agents do one at a
 | Owner | the project owner | Sets direction. Is not asked for approvals: agents merge and decide on their own, and log decisions for later review. Takes part only in M7.4 (production data) |
 | Lead (chief of staff) | a scheduled agent run, every 45 minutes ([runbook](../chief-of-staff.md)) | Keeps this plan and [`docs/status.md`](../status.md) current, writes task briefs, starts workers and the council, merges, decides design questions |
 | Worker | one agent per task | Does one task in its own branch and worktree, opens one PR |
-| Council | the lead and one fresh reviewer: Claude Opus 5.5 (high effort), never the worker (D25, D29) | The reviewer reviews each finished PR deeply against upstream's source and these docs. A PR merges only when both approve the same commit |
+| Council | the lead and one fresh reviewer: Claude Opus 5.6 (high effort), never the worker (D25, D29, D46) | The reviewer reviews each finished PR deeply against upstream's source and these docs. A PR merges only when both approve the same commit |
 
 ### Models
 
 | Work | Model |
 |---|---|
-| Lead | Claude Opus 5.5 (judges; does not code, D37) |
+| Lead | Claude Opus 5.6 (judges; does not code, D37, D46) |
 | Workers, fixers and helpers (all coding and testing, including bulk mechanical work) | Claude Haiku 5.5 at high effort (owner direction 2026-11-07, D39; was Gemini 3.8 Flash earlier that day, D37) |
-| Reviewer | Claude Opus 5.5 at high effort, a fresh agent (D29) |
+| Reviewer | Claude Opus 5.6 at high effort, a fresh agent (D29, D46) |
 
 ### One task
 
@@ -66,7 +66,7 @@ These are created in M0 and change only through a small task of their own, becau
 ### Review and merge
 
 1. The worker finishes when its PR is open and its acceptance check and the full local check (`scripts/verify --with-reference`) passes on this host. CI is not a gate (D25).
-2. **Review:** one reviewer (Claude Opus 5.5, D29) reviews the PR deeply: the diff next to the upstream files it ports, these docs and `AGENTS.md`, behavior against upstream, no hook remnants or extension surface, tests through public boundaries only, the task's scope. It posts one PR comment with a verdict, `APPROVE` or `CHANGES`, for the exact head commit. A blocking finding names the realistic client and request behind it; malformed or exotic input that is handled safely is a backlog item, not a blocker (D26).
+2. **Review:** one reviewer (Claude Opus 5.6, D29, D46) reviews the PR deeply: the diff next to the upstream files it ports, these docs and `AGENTS.md`, behavior against upstream, no hook remnants or extension surface, tests through public boundaries only, the task's scope. It posts one PR comment with a verdict, `APPROVE` or `CHANGES`, for the exact head commit. A blocking finding names the realistic client and request behind it; malformed or exotic input that is handled safely is a backlog item, not a blocker (D26).
 3. **Council:** the lead and the reviewer must agree. The lead reads every finding: it fixes or delegates the ones it agrees with, and answers the ones it disagrees with in the PR, with upstream's behavior as the reference. Later rounds verify the fixes and the code they touch, not the whole PR again.
 4. **Deadlock:** after three rounds without agreement, the lead decides. Upstream's binary (the scenarios and the differential suite) is the tiebreaker, D26 decides what counts as a blocker, and the reasoning goes in the PR.
 5. The lead squash-merges, deletes the branch and updates `docs/status.md`. `main` stays green locally.

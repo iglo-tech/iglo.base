@@ -29,12 +29,12 @@ After three council rounds without agreement, decide yourself: upstream's behavi
 
 ## Agents
 
-Workers on Claude Haiku 5.5, reviewer on Claude Opus 5.5 (D37, D39). Call `orchestrator_capabilities` once per run before the first `delegate_task`.
+Workers on Claude Haiku 5.5, reviewer on Claude Opus 5.6 (D37, D39, D46). Call `orchestrator_capabilities` once per run before the first `delegate_task`.
 
 | Agent | `target` |
 |---|---|
 | Worker, fixer or helper: all coding and testing, the default for every agent except the reviewer (owner direction 2026-11-07, D37) | `{ "providerInstanceId": "claudeAgent", "model": "claude-haiku-5-5", "options": { "effort": "high" } }` |
-| Opus reviewer (a fresh agent, never the task's worker or fixer) | `{ "providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": { "effort": "high" } }` |
+| Opus reviewer (a fresh agent, never the task's worker or fixer) | `{ "providerInstanceId": "claudeAgent", "model": "claude-opus-5-6", "options": { "effort": "high" } }` |
 
 ### Worker instructions
 

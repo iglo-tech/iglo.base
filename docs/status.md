@@ -189,6 +189,7 @@ Exotic-input differences from upstream that are handled safely (D26). Not fixed 
 
 ## For owner review
 
+- 2026-12-21 (owner direction, D46): the lead and the reviewer move from Claude Opus 5.5 to Claude Opus 5.6; efforts and other roles unchanged. Work plan and runbook updated.
 - 2026-11-20 (owner decision): replicas stay unbuilt for now; the research is kept in D42, `docs/perf/replicas-spike.md`, `docs/perf/R.2-gate.md` and tags `archive/replicas-r1-spike`, `archive/replicas-r2-gate`. If ever built: option (b) below, triggered by a real read-limited deployment.
 - 2026-11-14 (R.1/R.2, decided by the lead): read-only replicas are not built. Reads would scale (4 replicas: 0.32–0.61× PocketBase at 50 clients), but every write through a replica costs at least +0.18 ms, over the +0.1 ms bar set before measuring. Two options remain if you want them, each your call: (a) replicas for reads only, with writes sent by the deployment (proxy or a second address) straight to the primary; (b) accept +0.2–0.5 ms per write for the read gain. Both are opt-in; nothing changes without `--replicas`.
 - 2026-11-13 (owner direction): OAuth2 providers may be written in `iglo.schema.json` with secrets as environment references (`{"env": "NAME"}`), so an auth collection's whole setup lives in the file without a JavaScript migration. Built in S.6 with a D40 amendment; `schema plan` reports a missing variable. Passkeys (seen in Convex Auth v2) are out of scope; common-password blocking and OAuth2 redirect allow-lists were considered and skipped.
