@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -68,6 +69,7 @@ async function withUpstreamRules(site: Site): Promise<void> {
   if ((await created.exited) !== 0) {
     throw new Error(`fresh pb_data failed: ${await new Response(created.stderr).text()}`);
   }
+  rmSync(empty, { recursive: true });
   const db = new Database(join(site.dataDir, "data.db"));
   try {
     const owner = "id = @request.auth.id";

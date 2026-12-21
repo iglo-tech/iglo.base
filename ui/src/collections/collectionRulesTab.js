@@ -247,6 +247,7 @@ export function collectionRulesTab(upsertData) {
                             app.components.ruleField({
                                 label: "Manage rule",
                                 name: "manageRule",
+                                allowPublic: false,
                                 autocomplete: autocomplete,
                                 disabled: () => upsertData.originalCollection?.system,
                                 value: () => upsertData.collection.manageRule,

@@ -39,6 +39,8 @@ window.app.components.ruleField = function(propsArg = {}) {
         // whether an empty rule opens the action to everyone. Then it is never
         // the result of unlocking or clearing the field, only of "Make public".
         emptyIsPublic: true,
+        // whether to offer "Make public" (the API refuses an empty manage rule)
+        allowPublic: true,
         autocomplete: (word) => [],
         oninput: (newVal) => {},
         onmount: (el) => {},
@@ -179,7 +181,7 @@ window.app.components.ruleField = function(propsArg = {}) {
                     { className: "rule-toggles" },
                     t.button(
                         {
-                            hidden: () => !props.emptyIsPublic || props.value != null,
+                            hidden: () => !props.emptyIsPublic || !props.allowPublic || props.value != null,
                             type: "button",
                             className: "rule-toggle public-toggle",
                             disabled: () => props.disabled,

@@ -356,7 +356,8 @@ function saveAs(app: App, collection: Collection, name: string): void {
 }
 
 // The rules of the file that are "". An empty auth rule is left out: it lets
-// accounts sign in and opens no records.
+// accounts sign in and opens no records. An empty manage rule is refused by the
+// save.
 function publicRules(desired: SchemaDescription, changes: SchemaChanges): Array<PublicRules> {
   const changeByName = new Map(changes.collections.map((c) => [c.name, c]));
   return desired.collections
@@ -365,7 +366,7 @@ function publicRules(desired: SchemaDescription, changes: SchemaChanges): Array<
       return {
         collection: collection.name,
         rules: Object.keys(collection.rules)
-          .filter((name) => name !== "auth" && collection.rules[name] === "")
+          .filter((name) => !["auth", "manage"].includes(name) && collection.rules[name] === "")
           .map((name) => ({
             name,
             opened: change?.kind === "added" || change?.rules.includes(name) === true,

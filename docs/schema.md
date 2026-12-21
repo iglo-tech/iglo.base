@@ -65,7 +65,7 @@ The file has two top-level keys:
 
 Each collection is keyed by its name and has a `type`: `base`, `auth` or `view`.
 
-- `rules`: the API rules, `list`, `view`, `create`, `update` and `delete`. An auth collection also has `auth` and `manage`. `null` means only superusers, and `""` means everyone, without signing in. A rule you leave out is `null`; only `auth` defaults to `""`, which lets every account of the collection sign in and opens no records.
+- `rules`: the API rules, `list`, `view`, `create`, `update` and `delete`. An auth collection also has `auth` and `manage`. `null` means only superusers, and `""` means everyone, without signing in. A rule you leave out is `null`; only `auth` defaults to `""`, which lets every account of the collection sign in and opens no records. `manage` cannot be `""`.
   - In a create rule, a field is the submitted value. In an update rule it is the stored one, so `author = @request.auth.id` alone lets an owner hand the record to somebody else. Add `@request.body.author:changed = false`, as in the example. It sees the resulting value, so it also covers modifiers such as `author+` and `author-`.
 - `indexes`: the SQL `CREATE INDEX` statements of the collection.
 - `fields`: the fields, keyed by name. A view has no `fields`, because its fields come from its `query`.
