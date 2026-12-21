@@ -104,6 +104,16 @@ window.app.modals.openCollectionChangesConfirmation = async function(
         },
     });
 
+    function ruleLabel(prop, rule) {
+        if (rule === null) {
+            return "null (superusers only)";
+        }
+        if (rule === "" && prop != "authRule") {
+            return "\"\" (PUBLIC: anyone, without signing in)";
+        }
+        return rule || "\"\"";
+    }
+
     const knownOIDCProviders = ["oidc", "oidc2", "oidc3"];
 
     async function detectConflictingOIDCProviders() {
@@ -284,16 +294,12 @@ window.app.modals.openCollectionChangesConfirmation = async function(
                                 t.small({ className: "txt-bold" }, "Old:"),
                                 t.div(
                                     { className: "rule-content old-rule" },
-                                    ruleChange.oldRule === null
-                                        ? "null (superusers only)"
-                                        : (ruleChange.oldRule || "\"\""),
+                                    ruleLabel(ruleChange.prop, ruleChange.oldRule),
                                 ),
                                 t.small({ className: "txt-bold" }, "New:"),
                                 t.div(
                                     { className: "rule-content new-rule" },
-                                    ruleChange.newRule === null
-                                        ? "null (superusers only)"
-                                        : (ruleChange.newRule || "\"\""),
+                                    ruleLabel(ruleChange.prop, ruleChange.newRule),
                                 ),
                             );
                         });

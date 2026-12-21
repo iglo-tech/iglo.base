@@ -35,18 +35,25 @@ window.app.components.ruleField = function(propsArg = {}) {
         help: undefined,
         value: null,
         nullable: true,
-        placeholder: "Leave empty to grant everyone access...",
+        placeholder: undefined,
+        // whether an empty rule opens the action to everyone. Then it is never
+        // the result of unlocking or clearing the field, only of "Make public".
+        emptyIsPublic: true,
         autocomplete: (word) => [],
         oninput: (newVal) => {},
         onmount: (el) => {},
         onunmount: (el) => {},
         // ---
+        unlocked: false, // the editor is open while the value is still null
         get isLocked() {
-            return props.value == null;
+            return props.value == null && !props.unlocked;
+        },
+        get isPublic() {
+            return props.emptyIsPublic && props.value === "";
         },
     });
 
-    const watchers = app.utils.extendStore(props, propsArg, "isLocked");
+    const watchers = app.utils.extendStore(props, propsArg, "isLocked", "isPublic", "unlocked");
 
     let ruleField;
     let _prevValue = "";
@@ -57,7 +64,18 @@ window.app.components.ruleField = function(propsArg = {}) {
         ruleField?.dispatchEvent(new CustomEvent("change", { detail: newValue }));
     }
 
+    function onEditorInput(newValue) {
+        if (props.emptyIsPublic && !newValue?.trim()) {
+            props.unlocked = true;
+            updateValue(null);
+        } else {
+            updateValue(newValue);
+        }
+    }
+
     function lock() {
+        props.unlocked = false;
+
         if (props.value === null) {
             return;
         }
@@ -67,10 +85,10 @@ window.app.components.ruleField = function(propsArg = {}) {
     }
 
     function unlock() {
-        if (_prevValue != null) {
-            updateValue(_prevValue);
+        if (props.emptyIsPublic && !_prevValue) {
+            props.unlocked = true;
         } else {
-            updateValue("");
+            updateValue(_prevValue || "");
         }
 
         setTimeout(() => {
@@ -119,6 +137,10 @@ window.app.components.ruleField = function(propsArg = {}) {
                 return props.label;
             },
             t.span({ hidden: () => !props.isLocked, className: "txt superusers-label" }, "(Superusers only)"),
+            t.span(
+                { hidden: () => !props.isPublic, className: "txt public-label" },
+                "(Public: anyone, without signing in)",
+            ),
         ),
         (el) => {
             if (props.isLocked) {
@@ -140,22 +162,43 @@ window.app.components.ruleField = function(propsArg = {}) {
                     language: "pbrule",
                     required: () => props.required,
                     disabled: () => props.disabled,
-                    value: () => props.value,
-                    oninput: updateValue,
-                    placeholder: () => props.placeholder,
+                    value: () => props.value ?? "",
+                    oninput: onEditorInput,
+                    placeholder: () => {
+                        if (props.placeholder !== undefined) {
+                            return props.placeholder;
+                        }
+                        return props.isPublic
+                            ? "Everyone has access. Enter a rule to restrict it..."
+                            : "Enter a rule. Until then only superusers have access...";
+                    },
                     autocomplete: props.autocomplete,
                     autocompleteContainer: el,
                 }),
-                t.button(
-                    {
-                        hidden: () => !props.nullable,
-                        type: "button",
-                        className: "superuser-toggle",
-                        disabled: () => props.disabled,
-                        onclick: lock,
-                    },
-                    t.i({ className: "ri-lock-line", ariaHidden: true }),
-                    t.span({ className: "txt" }, "Set superusers only"),
+                t.div(
+                    { className: "rule-toggles" },
+                    t.button(
+                        {
+                            hidden: () => !props.emptyIsPublic || props.value != null,
+                            type: "button",
+                            className: "rule-toggle public-toggle",
+                            disabled: () => props.disabled,
+                            onclick: () => updateValue(""),
+                        },
+                        t.i({ className: "ri-global-line", ariaHidden: true }),
+                        t.span({ className: "txt" }, "Make public"),
+                    ),
+                    t.button(
+                        {
+                            hidden: () => !props.nullable,
+                            type: "button",
+                            className: "rule-toggle superuser-toggle",
+                            disabled: () => props.disabled,
+                            onclick: lock,
+                        },
+                        t.i({ className: "ri-lock-line", ariaHidden: true }),
+                        t.span({ className: "txt" }, "Set superusers only"),
+                    ),
                 ),
             ];
         },

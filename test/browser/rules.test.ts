@@ -1,0 +1,73 @@
+// The API rules tab: a rule stays superuser-only until one is typed, and
+// becomes public only through its own button. Each result is read back through
+// the API.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+
+import { Browser, installAndLogin, startFixture } from "@test/browser/support";
+import type { Fixture } from "@test/browser/support";
+
+let fx: Fixture;
+let browser: Browser;
+
+beforeAll(async () => {
+  browser = new Browser();
+  fx = await startFixture();
+  await installAndLogin(fx, browser);
+}, 60_000);
+
+afterAll(async () => {
+  await browser?.close();
+  await fx?.stop();
+});
+
+const field = ".rule-field[name=listRule]";
+
+async function listRule(): Promise<unknown> {
+  const res = await fx.api("/api/collections/posts");
+  return ((await res.json()) as { listRule: unknown }).listRule;
+}
+
+async function openRules(): Promise<void> {
+  await browser.open("about:blank");
+  await browser.open(`${fx.server.url}/_/#/collections?collection=posts`);
+  await browser.run("wait", ".btn-collection-settings");
+  await browser.run("eval", "document.querySelector('.btn-collection-settings').click()");
+  await browser.click("button", "API rules");
+  await browser.run("wait", field);
+}
+
+async function save(): Promise<void> {
+  await browser.click("button", "Save changes");
+  await browser.waitForText("Successfully updated collection");
+}
+
+test("unlocking a rule does not make it public", async () => {
+  const created = await fx.api("/api/collections", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "posts", type: "base" }),
+  });
+  expect(created.status).toBe(200);
+
+  await openRules();
+  await browser.run("click", `${field} .unlock-overlay`);
+  await browser.run("click", `${field} .code-editor-content`);
+  await browser.run("keyboard", "type", "id = 1");
+  await save();
+  expect(await listRule()).toBe("id = 1");
+
+  // a cleared editor is superuser-only, not public
+  await openRules();
+  await browser.run("click", `${field} .code-editor-content`);
+  await browser.run("press", "Control+a");
+  await browser.run("press", "Backspace");
+  await save();
+  expect(await listRule()).toBeNull();
+
+  await openRules();
+  await browser.run("click", `${field} .unlock-overlay`);
+  await browser.run("click", `${field} .public-toggle`);
+  await browser.waitForText("(Public: anyone, without signing in)");
+  await save();
+  expect(await listRule()).toBe("");
+}, 120_000);

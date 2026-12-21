@@ -18,8 +18,8 @@ The file is `iglo.schema.json`. Its first line points at the JSON Schema of the 
       "rules": {
         "list": "",
         "view": "",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id = author"
+        "create": "@request.auth.id != '' && author = @request.auth.id",
+        "update": "author = @request.auth.id && @request.body.author:changed = false"
       },
       "indexes": [
         "CREATE UNIQUE INDEX `idx_posts_slug` ON `posts` (`slug`)"
@@ -65,7 +65,8 @@ The file has two top-level keys:
 
 Each collection is keyed by its name and has a `type`: `base`, `auth` or `view`.
 
-- `rules`: the API rules, `list`, `view`, `create`, `update` and `delete`. An auth collection also has `auth` and `manage`. `null` means only superusers, and `""` means everyone.
+- `rules`: the API rules, `list`, `view`, `create`, `update` and `delete`. An auth collection also has `auth` and `manage`. `null` means only superusers, and `""` means everyone, without signing in. A rule you leave out is `null`; only `auth` defaults to `""`, which lets every account of the collection sign in and opens no records.
+  - In a create rule, a field is the submitted value. In an update rule it is the stored one, so `author = @request.auth.id` alone lets an owner hand the record to somebody else. Add `@request.body.author:changed = false`, as in the example. It sees the resulting value, so it also covers modifiers such as `author+` and `author-`.
 - `indexes`: the SQL `CREATE INDEX` statements of the collection.
 - `fields`: the fields, keyed by name. A view has no `fields`, because its fields come from its `query`.
 - `query`: the SELECT statement of a view.
@@ -182,6 +183,7 @@ A few rules apply to the changes:
 It runs the apply's transaction and rolls it back. It prints:
 
 - the changes, collection by collection. With a rename, a rule or option that the file sets to its stored value is not listed, and an index that the file keeps is listed as `index rebuilt`: the apply drops it and creates it again, and the row count is the size of the table it is built on;
+- every public rule (`""`) of the file, under `PUBLIC rules`, also when nothing changes; `(new)` marks a rule that this change opens;
 - the JavaScript migrations that would run;
 - the data that would be lost;
 - every problem, with up to five example record ids and the next step.

@@ -46,7 +46,7 @@ A collection's default is its name and type's default:
 - the five system collections (`_superusers`, `_externalAuths`, `_mfas`, `_otps`, `_authOrigins`) are the ones a fresh install creates (`defaultCollections` in `migrations/baseline.ts`);
 - any other collection, `users` included, is the factory default of its type (`newBaseCollection`, `newAuthCollection`, `newViewCollection`).
 
-`users` is not special. The same block means the same schema under any name, so a `users` block that leaves out an option gets the factory default, as an `accounts` block would. A fresh install's `users` has its own rules, avatar limit and autodate options, and `schema pull` writes them.
+`users` is not special. The same block means the same schema under any name, so a `users` block that leaves out an option gets the factory default, as an `accounts` block would. A fresh install's `users` has the default rules (superusers only, D48) and its own avatar limit and autodate options, and `schema pull` writes them.
 
 A field's default is the collection default's field of the same name and type, or the factory default of its type.
 

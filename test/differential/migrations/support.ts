@@ -2,7 +2,15 @@
 // normalizes what differs by nature. Not part of `bun test`: run
 // `bun run test:reference`.
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -41,8 +49,39 @@ export interface RunResult {
   stderr: string;
 }
 
+// A fresh `users` is superuser-only in iglo.base (D48, checked by
+// fresh-install.test.ts). An iglo.base site starts with upstream's rules, so
+// that every other difference still shows.
+async function withUpstreamRules(site: Site): Promise<void> {
+  if (site.kind === "upstream" || existsSync(site.dataDir)) {
+    return;
+  }
+  // without the site's own migrations
+  const empty = mkdtempSync(join(tmpdir(), "iglo-base-migrations-fresh-"));
+  const args = ["migrate", "up", "--dir", site.dataDir, "--migrationsDir", empty];
+  const created = Bun.spawn([await binaryOf(site.kind), ...args], {
+    cwd: empty,
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  if ((await created.exited) !== 0) {
+    throw new Error(`fresh pb_data failed: ${await new Response(created.stderr).text()}`);
+  }
+  const db = new Database(join(site.dataDir, "data.db"));
+  try {
+    const owner = "id = @request.auth.id";
+    db.query(
+      "UPDATE _collections SET listRule=?, viewRule=?, createRule='', updateRule=?, deleteRule=? WHERE name='users'",
+    ).run(owner, owner, owner, owner);
+  } finally {
+    db.close();
+  }
+}
+
 // Runs the binary in the site's root, with stdin given or closed.
 export async function runIn(site: Site, args: Array<string>, stdin?: string): Promise<RunResult> {
+  await withUpstreamRules(site);
   const proc = Bun.spawn([await binaryOf(site.kind), ...args, "--dir", site.dataDir], {
     cwd: site.root,
     stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),

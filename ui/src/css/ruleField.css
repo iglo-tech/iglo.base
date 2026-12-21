@@ -13,17 +13,24 @@
             white-space: pre-wrap;
         }
     }
-    .superuser-toggle,
-    .superuser-toggle:last-child:not(.btn) {
-        border-radius: 0;
-        border-bottom-left-radius: var(--borderRadius);
-        border-top-right-radius: var(--borderRadius);
-    }
-    .superuser-toggle {
+    .rule-toggles {
         position: absolute;
         z-index: 3;
         right: 0;
         top: 0;
+        display: flex;
+    }
+    .rule-toggle,
+    .rule-toggle:last-child:not(.btn) {
+        border-radius: 0;
+    }
+    .rule-toggle:first-child {
+        border-bottom-left-radius: var(--borderRadius);
+    }
+    .rule-toggle:last-child:not(.btn) {
+        border-top-right-radius: var(--borderRadius);
+    }
+    .rule-toggle {
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -48,18 +55,31 @@
             color: var(--successColor);
             background: var(--inputBorderColor);
         }
+        &[hidden] {
+            display: none;
+        }
         &[disabled] {
             cursor: not-allowed;
             color: var(--surfaceTxtDisabledColor);
             background: var(--surfaceAlt3Color);
         }
+        &.public-toggle:not([disabled]):is(:hover, :active, :focus-visible) {
+            color: var(--dangerColor);
+        }
     }
-    .input:focus-within ~ .superuser-toggle {
+    .input:focus-within ~ .rule-toggles .rule-toggle {
         background: var(--inputBorderColor);
     }
     label {
         position: relative;
         z-index: 2;
+        .superusers-label:has(+ .public-label:not([hidden])) {
+            display: none !important;
+        }
+        .public-label {
+            color: var(--dangerColor);
+            font-weight: bold;
+        }
         .superusers-label {
             opacity: 1;
             visibility: visible;

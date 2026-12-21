@@ -154,7 +154,7 @@ export function collectionRulesTab(upsertData) {
                                     hidden: () => upsertData.collection.updateRule == null,
                                     className: "ri-information-line link-hint",
                                     ariaDescription: app.attrs.tooltip(
-                                        "The main record fields hold the old/existing record field values.\nTo target the newly submitted ones you can use @request.body.*.",
+                                        "The main record fields hold the old/existing record field values.\nTo target the newly submitted ones you can use @request.body.*.\nTo keep a field from being reassigned add @request.body.someField:changed = false.",
                                     ),
                                 }),
                             ],
@@ -215,6 +215,7 @@ export function collectionRulesTab(upsertData) {
                                 label: "Authentication rule",
                                 name: "authRule",
                                 placeholder: "",
+                                emptyIsPublic: false,
                                 autocomplete: autocomplete,
                                 disabled: () => upsertData.originalCollection?.system,
                                 value: () => upsertData.collection.authRule,

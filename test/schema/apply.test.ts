@@ -326,6 +326,30 @@ describe("schema apply and schema plan", () => {
     expect(upToDate.stdout).toContain("the schema is up to date: nothing would change");
   });
 
+  test("schema plan flags every public rule, and which ones the change opens", async () => {
+    const site = await createSite();
+    const base = await currentFile(site);
+    const withRules = (rules: JsonObject): JsonObject => {
+      const file = withPosts(structuredClone(base));
+      (collectionsOf(file).posts as JsonObject).rules = rules;
+      return file;
+    };
+    const locked = await plan(site, writeFile(site, "locked.json", withRules({})));
+    expect(locked.exitCode).toBe(0);
+    expect(locked.stdout).not.toContain("PUBLIC");
+
+    const v1 = writeFile(site, "v1.json", withRules({ list: "" }));
+    expect((await plan(site, v1)).stdout).toContain("  posts: list (new)\n");
+    await applyOK(site, v1);
+    const upToDate = (await plan(site, v1)).stdout;
+    expect(upToDate).toContain("PUBLIC rules (anyone can use them, without signing in):");
+    expect(upToDate).toContain("  posts: list\n");
+    expect(upToDate).toContain("the schema is up to date: nothing would change");
+
+    const v2 = writeFile(site, "v2.json", withRules({ list: "", create: "", view: "id != ''" }));
+    expect((await plan(site, v2)).stdout).toContain("  posts: list, create (new)\n");
+  });
+
   test("the data-loss guard refuses to delete data, and --allow-data-loss lets it", async () => {
     const site = await createSite();
     const v1 = writeFile(site, "v1.json", withPosts(await currentFile(site)));

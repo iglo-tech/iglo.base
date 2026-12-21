@@ -29,6 +29,7 @@ Changes to upstream's `ui/` are kept small and listed in `ui/PATCHES.md`, one en
 | Product name in dashboard text ("By default PocketBase uses ...", the installer title, the trusted proxy help): "iglo.base" | D17. The `PocketBase` SDK class in code samples stays |
 | Build: no `dist/`, `embed.go` or `embed_no_ui.go`; `bun.lock` instead of `package-lock.json` (same resolved versions) | Bun is the package manager; the build output is generated and embedded by `scripts/ui/build.ts` |
 | A new module `src/base/schemaLock.js` (imported by `src/main.js`): with the production schema lock (D41) the collection and settings screens are read-only | The server reports `schemaLocked` in the superuser health check; the module hides the collection edit controls, makes the settings forms inert and shows a notice. Nothing else changes; without the lock the module does nothing |
+| Rule fields: unlocking or clearing a rule leaves it superuser-only, a "Make public" button sets `""`, and public rules are labelled in red (rules tab, overview, change confirmation) | A public rule is always a deliberate choice ([D48](10-decisions.md#d48-new-collections-are-superuser-only)) |
 
 No other UI changes in v1. In particular, the API preview panels (`src/apiPreview`) stay as they are: they document the same API.
 
