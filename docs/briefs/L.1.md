@@ -13,7 +13,7 @@ Written by the chief of staff on 2026-11-21. Owner request 2026-11-21: adopt [`@
 
 ## Fix everything it reports
 
-The owner asked for all reported issues to be fixed. First record the count per rule in the PR body (before fixes). Then fix them, one commit per rule (or per small group of related rules), with subagents on your model for bulk mechanical fixes.
+The owner asked for all reported issues to be fixed. First record the count per rule in the PR body (before fixes). Then fix them, one commit per rule (or per small group of related rules), with subagents for bulk mechanical fixes.
 
 A rule may be turned off, or narrowed by a file override, **only** when fixing it would break one of these, and each such case is listed in the PR body with the reason and the count it would have reported:
 1. **Behavior.** No fix may change what the server, CLI, SDK or migrations do (AGENTS.md contracts). In code ported from upstream, keep upstream's logic; `== null` becomes `=== null || === undefined`, never a narrower check.

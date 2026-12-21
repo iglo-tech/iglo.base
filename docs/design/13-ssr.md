@@ -4,7 +4,7 @@ Task P.13, owner direction 2026-11-07. Decision record: [D38](10-decisions.md#d3
 
 ## Sources
 
-Read for this design (2026-11-07): PocketBase discussion #5313; the source of `@supabase/ssr` 0.12.7 and `@convex-dev/auth` 0.0.96 (Next.js server part); the docs of Appwrite SSR, Firebase session cookies, Clerk, Better Auth, Lucia and Auth.js (a Gemini research report, spot-checked by the lead). Upstream PocketBase v0.41.0 for the token model (`core/record_tokens.go`, `apis/record_auth_impersonate.go`).
+Read for this design (2026-11-07): PocketBase discussion #5313; the source of `@supabase/ssr` 0.12.7 and `@convex-dev/auth` 0.0.96 (Next.js server part); the docs of Appwrite SSR, Firebase session cookies, Clerk, Better Auth, Lucia and Auth.js (a research report, spot-checked by the lead). Upstream PocketBase v0.41.0 for the token model (`core/record_tokens.go`, `apis/record_auth_impersonate.go`).
 
 | | Supabase | Convex Auth | Appwrite | Taken here |
 |---|---|---|---|---|

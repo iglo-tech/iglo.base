@@ -5,7 +5,7 @@ Written by the chief of staff on 2026-11-05. The official Docker image (D3), aft
 ```text
 Task P.1: Official Docker image that wraps the release executable
 Goal: every published GitHub release gets a linux/amd64 image on GitHub Container Registry (ghcr.io/iglo-tech/iglo.base) that contains exactly that release's executable, checked against its SHA256SUMS; the image runs iglo.base on a volume that can hold an existing PocketBase pb_data.
-Read first: AGENTS.md (Stack: the executable is the artifact, D3; remove the "until 1.0 ... Do not add Docker" rule's now-obsolete part in the same change), docs/design/10-decisions.md (D3, D24, D25, D30), docs/releasing.md, docs/cutover.md, .github/workflows/release.yml (how versions and assets are named; pin actions by commit SHA the same way), src/cli/ (serve flags, --dir default, the pb_hooks warning, --hooksDir refusal), /home/t3-code/AGENTS.md (host rules for Docker: never `docker system df`, no nonzero `--keep-storage`, do not prune by hand beyond your own images).
+Read first: AGENTS.md (Stack: the executable is the artifact, D3; remove the "until 1.0 ... Do not add Docker" rule's now-obsolete part in the same change), docs/design/10-decisions.md (D3, D24, D25, D30), docs/releasing.md, docs/cutover.md, .github/workflows/release.yml (how versions and assets are named; pin actions by commit SHA the same way), src/cli/ (serve flags, --dir default, the pb_hooks warning, --hooksDir refusal), ~/AGENTS.md (host rules for Docker: never `docker system df`, no nonzero `--keep-storage`, do not prune by hand beyond your own images).
 Owns: Dockerfile (new, repository root, or docker/Dockerfile), .dockerignore, .github/workflows/docker.yml (new), docs/releasing.md (an "Image" section), docs/cutover.md (a short "From the PocketBase Docker image" note: the volume path and the flags that do not carry over, e.g. --hooksDir), AGENTS.md (the Stack rule about Docker), docs/design/02-architecture.md (release artifacts), a decision record D33 in docs/design/10-decisions.md for the base image and registry.
 Depends on: M7.3 (merged), v1.0.0 released.
 Acceptance:
@@ -16,7 +16,7 @@ Acceptance:
   - Docs as listed in Owns; `bun run check` passes locally (test:reference not needed unless src/ changes).
 Out of scope: arm64 or macOS images (P.2), compose files, Helm charts, building from source in Docker, Docker Hub.
 Notes from the lead:
-  - The host is small and once ran out of memory around Docker disk accounting: follow /home/t3-code/AGENTS.md exactly. No `docker system df`, no `docker system prune`, no buildx `--keep-storage`.
+  - The host is small and once ran out of memory around Docker disk accounting: follow ~/AGENTS.md exactly. No `docker system df`, no `docker system prune`, no buildx `--keep-storage`.
   - Branch: task/P.1-docker. PR title: "P.1: Docker image for releases".
   - There is no time limit; finish the task. Stop early only for a real blocker, and describe it in the PR and your reply.
 ```
