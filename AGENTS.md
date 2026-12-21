@@ -99,4 +99,4 @@ bun run test:examples         # example apps in examples/ against both servers, 
 
 `bun run check` runs lint, format:check, typecheck (which builds the SDK first and checks `sdk/` too), test (which includes the SDK's unit tests in `sdk/test`, upstream's ported to `bun test` against a fetch mock), build (server executable and SDK) and `sdk:check-package` after install; `bun test` skips `test/differential/` (see `bunfig.toml`). `bun run test:reference` needs `git`, `unzip` and `tar`; Windows and macOS are out of scope (D18, D35). `bun run hooks:install` sets `core.hooksPath` to `.githooks`, whose pre-commit hook formats staged files with oxfmt. Markdown is not formatted by oxfmt.
 
-Changes to the database access layer, filters, realtime or file handling must include before/after measurements, stored under `docs/perf/`.
+Changes to the database access layer, filters, realtime or file handling must include before/after measurements, stored under `docs/perf/`. Give absolute values (ms, req/s, MB), not only ratios.
