@@ -20,8 +20,8 @@ let superuser = "";
 async function call(method: string, path: string, body?: unknown, token = "", url = server.url) {
   const response = await fetch(url + path, {
     method,
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: token } : {}) },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    headers: { "Content-Type": "application/json", Authorization: token },
+    body: body === undefined ? null : JSON.stringify(body),
   });
   const text = await response.text();
   return { status: response.status, body: (text ? JSON.parse(text) : {}) as JsonObject };

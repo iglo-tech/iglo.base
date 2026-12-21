@@ -104,8 +104,6 @@ test("`_migrations` has upstream's files, in order, with microsecond times", () 
 });
 
 test("`_collections` rows equal upstream's but the generated values", () => {
-  const upstreamRows = normalizedCollections(upstreamFresh);
-  const igloRows = normalizedCollections(igloFresh);
   // the one difference by design: users starts superuser-only (D48)
   const ownerRule = "id = @request.auth.id";
   const locked = {
@@ -123,8 +121,11 @@ test("`_collections` rows equal upstream's but the generated values", () => {
     updateRule: ownerRule,
     deleteRule: ownerRule,
   });
-  expect(igloRows).toEqual(
-    upstreamRows.map((row) => (row.name === "users" ? { ...row, ...locked } : row)),
+  const expected = upstreamFresh.collections.map((row) =>
+    row.name === "users" ? { ...row, ...locked } : row,
+  );
+  expect(normalizedCollections(igloFresh)).toEqual(
+    normalizedCollections({ ...upstreamFresh, collections: expected }),
   );
   // five token secrets per auth collection
   for (const row of igloFresh.collections.filter((c) => c.type === "auth")) {

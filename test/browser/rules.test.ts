@@ -22,9 +22,9 @@ afterAll(async () => {
 
 const field = ".rule-field[name=listRule]";
 
-async function listRule(): Promise<unknown> {
+async function listRule(): Promise<string | null> {
   const res = await fx.api("/api/collections/posts");
-  return ((await res.json()) as { listRule: unknown }).listRule;
+  return ((await res.json()) as { listRule: string | null }).listRule;
 }
 
 async function openRules(): Promise<void> {
