@@ -302,7 +302,9 @@ function cookie(e: RequestEvent, p: OAuthPolicy, kind: string, value?: string): 
     e.request.headers
       .get("cookie")
       ?.split(";")
-      .map((s) => s.trim())
+      // trim() also strips a no-break space, which browsers keep in a cookie name:
+      // another host could then set a cookie that reads as the __Host- one
+      .map((s) => s.replaceAll(/^[ \t]+|[ \t]+$/g, ""))
       .find((s) => s.startsWith(name + "="))
       ?.slice(name.length + 1) ?? "";
   if (value !== undefined) {
