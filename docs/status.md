@@ -10,7 +10,7 @@ Released [v1.3.0](https://github.com/iglo-tech/iglo.base/releases/tag/v1.3.0) (2
 
 ## Needs you
 
-- **L.4 policy (asked 2026-11-22):** `no-unsafe-type-assertion` reports 3,366; almost none has a type-only fix (824 index reads under `noUncheckedIndexedAccess`, 74 caught errors, 87 `any`-sourced incl. SDK `Loose`). Options: A fix all with runtime guards, B ~3,000 disables, C real type fixes then keep the rule off with a reason (lead's pick). Real type fixes (typed Go-JSON setters, ~129) are in both A and C and proceed now.
+Nothing open.
 
 SDK releases are automatic: a version bump of `sdk/package.json` merged to `main` publishes to npm by OIDC trusted publishing (validated 2026-11-12 by `1.0.1-rc.0`, [#100](https://github.com/iglo-tech/iglo.base/pull/100), with provenance, under `next`).
 
@@ -18,16 +18,11 @@ SDK releases are automatic: a version bump of `sdk/package.json` merged to `main
 
 - Managed OAuth and signed webhooks merged in [#121](https://github.com/iglo-tech/iglo.base/pull/121) and [#122](https://github.com/iglo-tech/iglo.base/pull/122). See the [combined migration and recovery checks](oauth-migration-cutover.md).
 
-| ID | Stage | Branch / PR | Council round | Notes |
-|---|---|---|---|---|
-| L.4 | waiting for owner | — | — | Part 1 merged (#114). The rest of `no-unsafe-type-assertion` (3,237) waits for the owner's policy choice (Needs you) |
-
-
-
 ## Done
 
 | ID | PR | Merged | Notes |
 |---|---|---|---|
+| L.4 | [#136](https://github.com/iglo-tech/iglo.base/pull/136) | 2026-12-22 | Closed by owner decision: `no-unsafe-type-assertion` stays off, reason in D44. Docs and a config comment only |
 | L.4 part 1 | [#114](https://github.com/iglo-tech/iglo.base/pull/114) | 2026-11-22 (`4e675aa1`) | Two review rounds; round 2 approved. Type-only: Go-JSON setters typed from `fieldTypes` via a phantom `GoType<V>` (strict, 25 mismatch probes fail to compile); four slice setters now admit `undefined`; dbx read casts kept (overloads unchecked). 3,366 → 3,237; emitted JS identical (469 files), SDK declarations identical. Check 19,026/0. Backlog: `oauth2/oidc.ts:61`, `oauth2/token.ts:297` casts removable type-only; a typed `unmarshal<V>` for the owner round |
 | L.3 | [#113](https://github.com/iglo-tech/iglo.base/pull/113) | 2026-11-22 (`e2eaa60f`) | Three review rounds; round 3 approved. Three quality/* rules on: 688/546/306 findings fixed; 312 reasoned disables (caught errors, Go/VM `any`, runtime-keyed tables, shared aliases, SDK option bags; round 1 replaced 15 with real types); emitted JS identical except types-only files and one test `await`; SDK public type `NextCookieStore.set?` returns `void`. Check 19,026/0, reference 4,444/0. Backlog: shared JSON type in `src` would remove some disables; `Row` could use the SQLite value union; one oauth2 reference flake ("mapped username that is taken", 400) seen once |
 | L.2 | [#112](https://github.com/iglo-tech/iglo.base/pull/112) | 2026-11-21 (`77da4d10`) | One review round (approve). Eight type-safety rules on, 644 findings fixed (569 counted with the test-support override), test-support files no longer relaxed for them; 24 reasoned disables (16 Go-style throws read by callers, 11 SDK loose-shape type tests); ~220 casts left for L.4. Check 19,026/0, reference 4,443/1 (known concurrent-thumb flake on upstream's side; file reruns 71/71). Backlog: `select ;` on `/api/sql` gets a different SQLite message (older, D26) |
