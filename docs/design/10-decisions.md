@@ -442,3 +442,15 @@ Decided by agents on 2026-12-22, for owner review.
 - **Why:** the managed flow has its own callback and never uses the relay. Leaving it on kept a second receiver for provider codes on the server, and only the provider's redirect URI check stood between such a code and the managed exchange.
 - **Unmanaged collections stay as upstream.** The popup flow leaves the state and the verifier with the client, so the server cannot bind a sign-in to a browser there. Any binding needs a change in the client or a first request to the server from the popup, which the API contract rules out as a default: existing SDKs open the provider directly, and frontends on another origin are supported. The safest default within the contract is the current one: the ordinary flow only for collections that are not managed, with the verified-email and signup-field checks on, and documentation that says accounts that matter belong in the managed flow.
 - **Not chosen:** refusing to start when a managed and an unmanaged collection share a provider client. The provider's redirect URI check already keeps such codes out of the managed flow, and a dashboard edit could then stop the next start. The guide asks for separate clients instead.
+
+## D48. New collections are superuser-only
+
+Owner request 2026-12-22: every collection is reachable only by superusers until somebody opens it on purpose. Details decided by agents on the same day, for owner review.
+
+- **Decision:** the five API rules of the `users` collection that a fresh data directory gets are `null`. Upstream opens sign-up to everyone and gives each user list, view, update and delete on the own record. Every other path already defaults to `null`, as upstream: the collections API, import, the scaffolds, JavaScript migrations and the schema file.
+- **Existing data is not touched.** The default applies when iglo.base creates the baseline in an empty directory. A `pb_data` that has a `users` collection, from either server, keeps its rules, and PocketBase opens a directory made by iglo.base as before.
+- **The auth rule stays `""`.** It decides which existing accounts may sign in and opens no records. With `null` nobody could sign in to a new auth collection. With the create rule at `null`, only superusers and managed OAuth2 create accounts.
+- **Dashboard:** unlocking or clearing a rule leaves it `null` until a rule is typed. A public rule (`""`) needs the "Make public" button and is labelled in red in the rules tab, the collections overview and the change confirmation. Upstream's unlock button sets `""` at once. A duplicated collection starts superuser-only too, with only its auth rule copied. The manage rule offers no public choice, because the API refuses it empty.
+- **`schema plan`** lists every public rule of the file under `PUBLIC rules`, and marks the ones the change opens with `(new)`. The list is part of the report of an apply too.
+- **API behavior is unchanged.** `""` sent through the API or written in the file still means everyone.
+- **Consequence:** a migration or a client that relied on the open rules of a fresh `users` must set them itself.

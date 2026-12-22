@@ -205,14 +205,9 @@ function superusersCollection(): Collection {
 }
 
 function usersCollection(): Collection {
+  // The API rules stay null (superusers only), unlike upstream's open sign-up
+  // and owner rules (D48).
   const users = newAuthCollection("users", "_pb_users_auth_");
-
-  const ownerRule = "id = @request.auth.id";
-  users.listRule = ownerRule;
-  users.viewRule = ownerRule;
-  users.createRule = "";
-  users.updateRule = ownerRule;
-  users.deleteRule = ownerRule;
 
   users.fields.add(new TextField({ name: "name", max: 255 }));
   users.fields.add(

@@ -29,3 +29,10 @@ This directory is upstream PocketBase v0.42.3's `ui/` (commit `c5003ce63deee71cc
 ## Schema lock (D41)
 
 13. **`src/base/schemaLock.js` (new), imported by `src/main.js`.** With `serve --mode prod --schema`, the superuser health check has `data.schemaLocked: true`. Then the collection screens hide the sidebar's "New collection" and the collection settings button, the settings forms are inert (`inert`), the import review and clear buttons are disabled, the logs settings button is hidden, and a notice says the schema file manages them. Without the lock nothing happens.
+
+## Superuser-only defaults (D48)
+
+14. **`src/base/ruleField.js`, `src/css/ruleField.css`: a rule becomes public only through its own button.** Unlocking opens the editor with the value still `null`, and clearing the editor sets `null`. "Make public" sets `""`, and the label then says so in red. The new `emptyIsPublic: false` option keeps upstream's behavior for the authentication rule (`src/collections/collectionRulesTab.js`) and the MFA rule (`src/collections/mfaAccordion.js`), where empty does not open records. `allowPublic: false` hides the button for the manage rule, which the API refuses empty.
+15. **`src/collections/collectionsOverviewModal.js`, `src/collections/collectionChangesConfirmationModal.js`: public rules stand out.** The overview's "Public" label is red and an empty auth rule reads "Everyone with an account" (`emptyLabel` is a function, so every row gets its own label). The confirmation says `"" (PUBLIC: anyone, without signing in)` in red (`src/css/collectionModal.css`).
+16. **`src/collections/collectionUpsertModal.js`: "Duplicate" resets the five API rules and the manage rule to `null`.**
+17. **`src/collections/collectionRulesTab.js`: the update rule's tooltip** also shows `@request.body.someField:changed = false`.

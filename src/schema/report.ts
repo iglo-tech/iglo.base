@@ -30,6 +30,12 @@ export interface LostValues {
   becomesSingle?: boolean;
 }
 
+// The rules of a collection in the file that grant access to everyone ("").
+export interface PublicRules {
+  collection: string;
+  rules: Array<{ name: string; opened: boolean }>;
+}
+
 // A declared rename (S.5): a field of a collection, or a collection. The rate
 // limit rules that a collection rename relabels are listed with it.
 export interface RenameItem {
@@ -52,6 +58,8 @@ export interface ApplyReport {
   // the declared renames that ran (or would run), before the changes
   renames: Array<RenameItem>;
   lost: Array<LostValues>;
+  // every public rule of the file, changed or not
+  publicRules: Array<PublicRules>;
   problems: Array<Problem>;
   // the name of the backup made before the apply, when one was made
   backup?: string;
@@ -67,6 +75,7 @@ export function newReport(mode: "apply" | "plan", allowDataLoss: boolean): Apply
     migrations: [],
     renames: [],
     lost: [],
+    publicRules: [],
     problems: [],
     committed: false,
   };
@@ -177,6 +186,14 @@ export function formatReport(report: ApplyReport): string {
       `migrations ${report.mode === "plan" ? "that would run" : "run"}:`,
       ...report.migrations.map((file) => `  ${file}`),
     );
+  }
+
+  if (report.publicRules.length > 0) {
+    lines.push("PUBLIC rules (anyone can use them, without signing in):");
+    for (const { collection, rules } of report.publicRules) {
+      const names = rules.map((rule) => (rule.opened ? `${rule.name} (new)` : rule.name));
+      lines.push(`  ${collection}: ${names.join(", ")}`);
+    }
   }
 
   if (report.lost.length > 0) {

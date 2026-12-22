@@ -8,6 +8,12 @@ For the API itself (endpoints, filters, rules, realtime) use PocketBase's docume
 
 Review the [OAuth2 migration guide](oauth2.md) for signup field restrictions, unverified accounts and optional server-managed callbacks.
 
+## New collections are superuser-only
+
+In a new data directory, only superusers can read or write the records of the `users` collection. PocketBase lets anyone create an account there and lets users read, change and delete their own. If your app needs that, open the rules yourself, in the dashboard, the [schema file](schema.md#collections) or a migration. Set each rule on purpose: an empty rule means everyone, without signing in. Existing data keeps its rules.
+
+In the dashboard, unlocking a rule no longer makes it public. Type a rule, or choose **Make public**. **Duplicate** copies the fields and options of a collection, but not its rules, except the auth rule of an auth collection.
+
 ## What is not there
 
 | In PocketBase | In iglo.base | What to use instead |

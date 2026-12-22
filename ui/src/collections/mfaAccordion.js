@@ -116,6 +116,7 @@ export function mfaAccordion(collection) {
                     id: uniqueId + ".rule",
                     name: "mfa.rule",
                     nullable: false,
+                    emptyIsPublic: false,
                     placeholder: "Leave empty to require MFA for everyone",
                     autocomplete: (word) => {
                         return app.utils.collectionAutocompleteKeys(collection, word);

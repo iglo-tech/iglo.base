@@ -663,13 +663,6 @@ describe("schema command", () => {
     const users = (file as { collections: Record<string, JsonObject> }).collections.users;
     expect(users).toMatchObject({
       type: "auth",
-      rules: {
-        list: "id = @request.auth.id",
-        view: "id = @request.auth.id",
-        create: "",
-        update: "id = @request.auth.id",
-        delete: "id = @request.auth.id",
-      },
       fields: {
         name: { type: "text", max: 255 },
         avatar: { type: "file", maxSelect: 1 },
@@ -678,6 +671,8 @@ describe("schema command", () => {
       },
       oauth2: { mappedFields: { name: "name", avatarURL: "avatar" } },
     });
+    // superusers only, which is the default the file leaves out
+    expect(users).not.toHaveProperty("rules");
     assertValid(file);
   });
 });

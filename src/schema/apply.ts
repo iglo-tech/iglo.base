@@ -94,7 +94,7 @@ import {
 import type { CollectionChange, SchemaChanges } from "@/schema/diff";
 import { explicitIndexes, isImpliedIndex } from "@/schema/implied";
 import { formatReport, newReport, reportIsOK } from "@/schema/report";
-import type { ApplyReport, Problem } from "@/schema/report";
+import type { ApplyReport, Problem, PublicRules } from "@/schema/report";
 import { readSchema } from "@/schema/read";
 import type { SchemaIssue } from "@/schema/read";
 import { ruleKeys } from "@/schema/types";
@@ -355,6 +355,27 @@ function saveAs(app: App, collection: Collection, name: string): void {
   }
 }
 
+// The rules of the file that are "". An empty auth rule is left out: it lets
+// accounts sign in and opens no records. An empty manage rule is refused by the
+// save.
+function publicRules(desired: SchemaDescription, changes: SchemaChanges): Array<PublicRules> {
+  const changeByName = new Map(changes.collections.map((c) => [c.name, c]));
+  return desired.collections
+    .map((collection) => {
+      const change = changeByName.get(collection.name);
+      return {
+        collection: collection.name,
+        rules: Object.keys(collection.rules)
+          .filter((name) => !["auth", "manage"].includes(name) && collection.rules[name] === "")
+          .map((name) => ({
+            name,
+            opened: change?.kind === "added" || change?.rules.includes(name) === true,
+          })),
+      };
+    })
+    .filter(({ rules }) => rules.length > 0);
+}
+
 // The steps of the transaction, in D40's order. A failed step throws; the
 // checks add their problems to the report and stop.
 function applyInTransaction(
@@ -377,6 +398,7 @@ function applyInTransaction(
   const changes = diffSchemas(current, desired);
   report.changes =
     storedBeforeRenames === undefined ? changes : shownChanges(app, storedBeforeRenames, desired);
+  report.publicRules = publicRules(desired, report.changes);
   for (const change of changes.collections) {
     if (change.kind === "changed" && change.options.includes("type")) {
       const before = current.collections.find((c) => c.name === change.name);

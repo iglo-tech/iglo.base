@@ -155,12 +155,17 @@ function rules(data) {
         { value: "createRule", label: "Create rule", filter: (c) => c.type != "view" },
         { value: "updateRule", label: "Update rule", filter: (c) => c.type != "view" },
         { value: "deleteRule", label: "Delete rule", filter: (c) => c.type != "view" },
-        { value: "authRule", label: "Auth rule", filter: (c) => c.type == "auth" },
+        {
+            value: "authRule",
+            label: "Auth rule",
+            emptyLabel: () => t.span({ className: "label info" }, "Everyone with an account"),
+            filter: (c) => c.type == "auth",
+        },
         { value: "manageRule", label: "Manage rule", filter: (c) => c.type == "auth" },
         {
             value: "mfaRule",
             label: "MFA rule",
-            emptyLabel: t.span({ className: "label info" }, "Enabled for everyone"),
+            emptyLabel: () => t.span({ className: "label info" }, "Enabled for everyone"),
             rule: (c) => c.mfa?.rule,
             filter: (c) => c.mfa?.enabled && c.type == "auth",
         },
@@ -262,10 +267,10 @@ function rules(data) {
 
                                         if (rule === "") {
                                             if (local.activeRuleOption.emptyLabel) {
-                                                return local.activeRuleOption.emptyLabel;
+                                                return local.activeRuleOption.emptyLabel();
                                             }
 
-                                            return t.span({ className: "label info" }, "Public");
+                                            return t.span({ className: "label danger" }, "Public: anyone");
                                         }
 
                                         return app.components.codeBlock({

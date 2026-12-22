@@ -231,6 +231,14 @@ function collectionUpsertModal(rawCollection, modalSettings) {
         clone.created = "";
         clone.updated = "";
 
+        // a new collection is superuser-only until its rules are set on purpose
+        for (const rule of ["listRule", "viewRule", "createRule", "updateRule", "deleteRule"]) {
+            clone[rule] = null;
+        }
+        if (clone.type == "auth") {
+            clone.manageRule = null;
+        }
+
         // reset field ids
         // (in case the field relies on the id to dinstinguish new vs old)
         clone.fields?.forEach((field) => {

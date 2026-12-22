@@ -104,9 +104,29 @@ test("`_migrations` has upstream's files, in order, with microsecond times", () 
 });
 
 test("`_collections` rows equal upstream's but the generated values", () => {
-  const upstreamRows = normalizedCollections(upstreamFresh);
-  const igloRows = normalizedCollections(igloFresh);
-  expect(igloRows).toEqual(upstreamRows);
+  // the one difference by design: users starts superuser-only (D48)
+  const ownerRule = "id = @request.auth.id";
+  const locked = {
+    listRule: null,
+    viewRule: null,
+    createRule: null,
+    updateRule: null,
+    deleteRule: null,
+  };
+  expect(users(igloFresh)).toMatchObject(locked);
+  expect(users(upstreamFresh)).toMatchObject({
+    listRule: ownerRule,
+    viewRule: ownerRule,
+    createRule: "",
+    updateRule: ownerRule,
+    deleteRule: ownerRule,
+  });
+  const expected = upstreamFresh.collections.map((row) =>
+    row.name === "users" ? { ...row, ...locked } : row,
+  );
+  expect(normalizedCollections(igloFresh)).toEqual(
+    normalizedCollections({ ...upstreamFresh, collections: expected }),
+  );
   // five token secrets per auth collection
   for (const row of igloFresh.collections.filter((c) => c.type === "auth")) {
     expect(String(row.options).match(secretPattern)).toHaveLength(5);
@@ -140,14 +160,7 @@ test(
     const upstream = await startUpstream({ dataDir });
     try {
       const res = await fetch(`${upstream.url}/api/collections/users/records`);
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({
-        items: [],
-        page: 1,
-        perPage: 30,
-        totalItems: 0,
-        totalPages: 0,
-      });
+      expect(res.status).toBe(403);
       const methods = await fetch(`${upstream.url}/api/collections/_superusers/auth-methods`);
       expect(methods.status).toBe(200);
     } finally {
