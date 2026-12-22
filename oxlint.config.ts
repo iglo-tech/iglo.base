@@ -125,10 +125,8 @@ export default defineConfig({
         "@nkzw/no-instanceof": "off",
       },
     },
-    // L.1 open items (D44): these rules still report issues and stay off until
-    // their task fixes them. L.4 owner decision pending: no-unsafe-type-assertion
-    // has findings that need runtime guards or a reasoned disable (L.4 part 3 fixed
-    // the type-only ones). The rule is removed from this list when that decision is made.
+    // Off for good (owner, 2026-12-22, D44): almost none of the remaining findings
+    // has a type-only fix, and runtime guards or disable comments are not worth it.
     {
       files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
       rules: {
