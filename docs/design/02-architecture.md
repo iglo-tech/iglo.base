@@ -42,11 +42,13 @@ Graceful shutdown: on SIGTERM/SIGINT, stop accepting requests, close realtime st
 
 ## Performance bar
 
-Measured against upstream PocketBase v0.41.0 on the same machine and data:
+Measured against upstream PocketBase v0.42.3 on the same machine and data:
 
 - records list, view and create p50/p95 latency within 1.5× of upstream at 50 concurrent clients;
 - 1,000 open realtime connections with fan-out of record changes;
 - startup time and idle RSS recorded and published.
+
+Status on 2026-12-22 ([report](../perf/aot.md)): at 50 clients p95 meets the bar, p50 does not (list 1.73×, view 3.11×, create 2.64×). The cause is one JavaScript thread against all cores ([P.3](../perf/P.3-second-pass.md#4-threads-and-processes)).
 
 Measurements live in `docs/perf/`. Changes to the database layer, filters, realtime or file handling include before/after numbers (same rule as iglo.monitor).
 
