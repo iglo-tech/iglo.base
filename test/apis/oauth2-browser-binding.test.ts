@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, createHmac } from "node:crypto";
 import { rmSync } from "node:fs";
+import { connect } from "node:net";
 
 import { OAuth2ProviderConfig } from "@/collections/collection-model-auth-options";
 import { jsonRequest, RealtimeStream } from "@test/realtime/client";
@@ -24,6 +25,34 @@ const relayFailure = "../_/#/auth/oauth2-redirect-failure";
 const relaySuccess = "../_/#/auth/oauth2-redirect-success";
 const ipHeader = "X-Client-IP";
 const visitorIP = "203.0.113.7";
+
+// Sends the Cookie header byte for byte; fetch would encode it. Returns the status.
+function sendRawCookie(method: string, target: string, cookie: string, origin: string) {
+  const { hostname, port, pathname, search } = new URL(target);
+  const { promise, resolve, reject } = Promise.withResolvers<number>();
+  let response = "";
+  const socket = connect(Number(port), hostname, () => {
+    socket.write(
+      `${method} ${pathname}${search} HTTP/1.1\r\nHost: ${hostname}:${port}\r\n` +
+        `Origin: ${origin}\r\nContent-Length: 0\r\nConnection: close\r\nCookie: ${cookie}\r\n\r\n`,
+      "latin1",
+    );
+  });
+  socket.on("data", (chunk) => {
+    response += chunk.toString("latin1");
+    const status = /^HTTP\/1\.1 (\d{3}) /.exec(response)?.[1];
+    if (status) {
+      resolve(Number(status));
+      socket.destroy();
+    }
+  });
+  socket.on("error", reject);
+  socket.on("close", () => reject(new Error(`No status line: ${response}`)));
+  return promise;
+}
+
+// a no-break space is part of the name for a browser
+const lookalikes = (cookie: string) => [`\u00a0${cookie}`, `a=b; \u00a0${cookie}`];
 
 class Browser {
   #cookies = new Map<string, string>();
@@ -454,6 +483,35 @@ test("the cookies of an HTTPS origin are host-only, Secure, HttpOnly and SameSit
       }
       expect(cookie).not.toContain("Domain=");
     }
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
+test("only a cookie with the exact name counts, whatever bytes surround it", async () => {
+  const app = await fixture({ unmanaged: false, publicOrigin: "https://app.example" });
+  try {
+    const browser = new Browser();
+    const started = await browser.open(`${app.url}${users}/oauth2/start`, {
+      method: "POST",
+      headers: { origin: app.origin },
+    });
+    const { url } = (await started.json()) as { url: string };
+    const location = await app.consent(new URL(url), "owner@example.com");
+    const callback = location.replace(app.origin, app.url);
+    const session = `${app.url}${users}/oauth2/session`;
+
+    for (const cookie of lookalikes(browser.cookies)) {
+      expect(await sendRawCookie("GET", callback, cookie, app.origin)).toBe(403);
+    }
+    // the genuine cookie still works next to a lookalike in front of it
+    const planted = `\u00a0${browser.cookies.replace(/=.*/, "=other")}`;
+    expect((await browser.open(callback)).status).toBe(303);
+    for (const cookie of lookalikes(browser.cookies)) {
+      expect(await sendRawCookie("POST", session, cookie, app.origin)).toBe(403);
+    }
+    const handoff = `${planted.replace("_state_", "_session_")}; \t${browser.cookies} `;
+    expect(await sendRawCookie("POST", session, handoff, app.origin)).toBe(200);
   } finally {
     await app.close();
   }
