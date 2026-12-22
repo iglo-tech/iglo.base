@@ -1,5 +1,9 @@
-// Run from the repository root after IGLO_VERSION=1.3.0-aot bun run build.
-// Compare the previous production command, canary bytecode and native AOT.
+// Run from the repository root after bun run build (it packs the dashboard).
+// Compares, on the same sources, bytecode built with an older Bun, bytecode
+// built with the pinned Bun, and the production AOT build.
+// Report: docs/perf/aot.md.
+//
+//   bun test/perf/aot.ts <path to the older bun>
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,13 +11,17 @@ import { join } from "node:path";
 import { compileCommand } from "@scripts/compile";
 import { copyDataDir, fixtureDir } from "@test/scenarios/fixture";
 
+const previousBun = process.argv[2];
+if (!previousBun) {
+  throw new Error("usage: aot.ts <path to the older bun>");
+}
 const root = mkdtempSync(join(tmpdir(), "iglo-aot-"));
 function order(round: number) {
-  const variants = ["stable", "canary", "aot"];
+  const variants = ["previous", "bytecode", "aot"];
   const first = (round + 1) % variants.length;
   return [...variants.slice(first), ...variants.slice(0, first)];
 }
-const version = "1.3.0-aot";
+const version = "0.0.0-perf";
 const address = "127.0.0.1:19876";
 const url = `http://${address}/api/collections/demo2/records?sort=id&fields=id,title`;
 let expected = "";
@@ -100,8 +108,8 @@ try {
         }
         cmd.splice(index, 2, "--bytecode");
       }
-      if (variant === "stable") {
-        cmd[0] = process.execPath;
+      if (variant === "previous") {
+        cmd[0] = previousBun;
       }
       const t = performance.now();
       const build = Bun.spawnSync(cmd);
