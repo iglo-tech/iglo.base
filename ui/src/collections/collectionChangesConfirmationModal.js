@@ -104,11 +104,15 @@ window.app.modals.openCollectionChangesConfirmation = async function(
         },
     });
 
+    function isPublicRule(prop, rule) {
+        return rule === "" && prop != "authRule";
+    }
+
     function ruleLabel(prop, rule) {
         if (rule === null) {
             return "null (superusers only)";
         }
-        if (rule === "" && prop != "authRule") {
+        if (isPublicRule(prop, rule)) {
             return "\"\" (PUBLIC: anyone, without signing in)";
         }
         return rule || "\"\"";
@@ -298,7 +302,11 @@ window.app.modals.openCollectionChangesConfirmation = async function(
                                 ),
                                 t.small({ className: "txt-bold" }, "New:"),
                                 t.div(
-                                    { className: "rule-content new-rule" },
+                                    {
+                                        className: `rule-content new-rule ${
+                                            isPublicRule(ruleChange.prop, ruleChange.newRule) ? "public-rule" : ""
+                                        }`,
+                                    },
                                     ruleLabel(ruleChange.prop, ruleChange.newRule),
                                 ),
                             );

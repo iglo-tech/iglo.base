@@ -82,6 +82,9 @@
         &.new-rule {
             color: var(--successColor);
         }
+        &.public-rule {
+            color: var(--dangerColor);
+        }
     }
 }
 

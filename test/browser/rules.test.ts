@@ -13,6 +13,12 @@ beforeAll(async () => {
   browser = new Browser();
   fx = await startFixture();
   await installAndLogin(fx, browser);
+  const created = await fx.api("/api/collections", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "posts", type: "base" }),
+  });
+  expect(created.status).toBe(200);
 }, 60_000);
 
 afterAll(async () => {
@@ -42,13 +48,6 @@ async function save(): Promise<void> {
 }
 
 test("unlocking a rule does not make it public", async () => {
-  const created = await fx.api("/api/collections", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "posts", type: "base" }),
-  });
-  expect(created.status).toBe(200);
-
   await openRules();
   await browser.run("click", `${field} .unlock-overlay`);
   await browser.run("click", `${field} .code-editor-content`);
