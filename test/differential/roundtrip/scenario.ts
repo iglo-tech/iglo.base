@@ -191,6 +191,19 @@ async function createCollections(c: Client, tag: string): Promise<LegIds> {
       manageRule: null,
       passwordAuth: { enabled: true, identityFields: ["email"] },
       authAlert: { enabled: true },
+      // Both writers use the same explicit app links so the stored bytes must agree.
+      verificationTemplate: {
+        subject: "Verify",
+        body: "{APP_URL}/auth/confirm-verification/{TOKEN}",
+      },
+      resetPasswordTemplate: {
+        subject: "Reset",
+        body: "{APP_URL}/auth/confirm-password-reset/{TOKEN}",
+      },
+      confirmEmailChangeTemplate: {
+        subject: "Change",
+        body: "{APP_URL}/auth/confirm-email-change/{TOKEN}",
+      },
       fields: [
         { name: "nick", type: "text", max: 40 },
         { name: "avatar", type: "file", maxSelect: 1, maxSize: 1_048_576 },

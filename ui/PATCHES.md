@@ -36,3 +36,7 @@ This directory is upstream PocketBase v0.42.3's `ui/` (commit `c5003ce63deee71cc
 15. **`src/collections/collectionsOverviewModal.js`, `src/collections/collectionChangesConfirmationModal.js`: public rules stand out.** The overview's "Public" label is red and an empty auth rule reads "Everyone with an account" (`emptyLabel` is a function, so every row gets its own label). The confirmation says `"" (PUBLIC: anyone, without signing in)` in red (`src/css/collectionModal.css`).
 16. **`src/collections/collectionUpsertModal.js`: "Duplicate" resets the five API rules and the manage rule to `null`.**
 17. **`src/collections/collectionRulesTab.js`: the update rule's tooltip** also shows `@request.body.someField:changed = false`.
+
+## Application-owned auth
+
+18. **`src/router.js`, `src/auth/`** remove the blank route helper, three email confirmation pages and two OAuth2 popup result pages. Keep installer, superuser login and reset request.

@@ -27,7 +27,7 @@ export const defaultVerificationTemplate: EmailTemplateData = Object.freeze({
 <p>
   <a class="btn" href="` +
     EmailPlaceholderAppURL +
-    "/_/#/auth/confirm-verification/" +
+    "/auth/confirm-verification/" +
     EmailPlaceholderToken +
     `" target="_blank" rel="noopener">Verify</a>
 </p>
@@ -48,7 +48,7 @@ export const defaultResetPasswordTemplate: EmailTemplateData = Object.freeze({
 <p>
   <a class="btn" href="` +
     EmailPlaceholderAppURL +
-    "/_/#/auth/confirm-password-reset/" +
+    "/auth/confirm-password-reset/" +
     EmailPlaceholderToken +
     `" target="_blank" rel="noopener">Reset password</a>
 </p>
@@ -69,7 +69,7 @@ export const defaultConfirmEmailChangeTemplate: EmailTemplateData = Object.freez
 <p>
   <a class="btn" href="` +
     EmailPlaceholderAppURL +
-    "/_/#/auth/confirm-email-change/" +
+    "/auth/confirm-email-change/" +
     EmailPlaceholderToken +
     `" target="_blank" rel="noopener">Confirm new email</a>
 </p>

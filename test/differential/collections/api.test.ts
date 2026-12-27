@@ -125,6 +125,7 @@ interface StoredState {
 function mask(text: Json): Json {
   return typeof text === "string"
     ? text
+        .replaceAll("{APP_URL}/_/#/auth/", "{APP_URL}/auth/")
         .replaceAll(/_clone_[A-Za-z0-9]{4}/g, "_clone_*")
         .replaceAll(/("secret":)"[A-Za-z0-9]{50}"/g, '$1"*"')
     : text;

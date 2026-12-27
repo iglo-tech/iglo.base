@@ -2,8 +2,6 @@
 //
 // The realtime part is findOAuth2RedirectClient and sendOAuth2Redirect in
 // src/realtime/realtime.ts, which also logs the client lookup's failures.
-// The fallback pages for a build without the bundled UI are not ported: the
-// executable always has the UI.
 
 import { requestEventKeySkipSuccessActivityLog } from "@/middlewares/activity-logger";
 import type { RequestEvent } from "@/app/event-request";
@@ -22,8 +20,6 @@ import {
   unmarshal,
 } from "@/tools/types/go-json";
 
-const oauth2RedirectFailurePath = "../_/#/auth/oauth2-redirect-failure";
-const oauth2RedirectSuccessPath = "../_/#/auth/oauth2-redirect-success";
 export const oauth2RedirectAppleNameStoreKeyPrefix = "@redirect_name_";
 
 // how long the Apple user's name stays in the app store
@@ -129,19 +125,21 @@ export async function oauth2SubscriptionRedirect(
     return failureRedirect(e);
   }
 
-  return successRedirect(e);
-}
-
-function redirectStatusCode(e: RequestEvent): number {
-  return e.request.method !== "GET" ? 303 : 307;
+  return resultRedirect(e, "success");
 }
 
 function failureRedirect(e: RequestEvent): HandlerResult {
-  return e.redirect(redirectStatusCode(e), oauth2RedirectFailurePath);
+  return resultRedirect(e, "failure");
 }
 
-function successRedirect(e: RequestEvent): HandlerResult {
-  return e.redirect(redirectStatusCode(e), oauth2RedirectSuccessPath);
+function resultRedirect(e: RequestEvent, result: "success" | "failure"): HandlerResult {
+  const appURL = e.app.settings.Meta.AppURL.replace(/\/+$/, "");
+  e.response.header.set("Referrer-Policy", "no-referrer");
+  e.response.header.set("Cache-Control", "no-store");
+  return e.redirect(
+    e.request.method === "GET" ? 307 : 303,
+    `${appURL}/auth/oauth2-redirect-${result}`,
+  );
 }
 
 function appleNamePart(value: unknown): string {

@@ -1,6 +1,6 @@
 # Auth
 
-Ported from upstream `apis/record_auth*.go`, `core/record_model_auth.go`, `core/record_tokens.go`, `core/{mfa,otp,auth_origin,external_auth}_*.go` and `tools/auth`. Every flow keeps upstream's request fields, response shape (`{ "token", "record", "meta"? }`), errors and emails.
+Ported from upstream `apis/record_auth*.go`, `core/record_model_auth.go`, `core/record_tokens.go`, `core/{mfa,otp,auth_origin,external_auth}_*.go` and `tools/auth`. Every flow keeps upstream's request fields, response shape (`{ "token", "record", "meta"? }`), errors and email placeholders. [Action destinations](../operations.md#application-owned-auth) belong to the consumer app.
 
 ## Auth collections
 
@@ -51,7 +51,7 @@ Each provider is tested against a local mock that replays upstream's test fixtur
 
 ## Email templates
 
-Placeholders as upstream: `{APP_NAME}`, `{APP_URL}`, `{TOKEN}`, `{OTP}`, `{OTP_ID}`, `{ALERT_INFO}`, and `{RECORD:<field>}`. Defaults are upstream's v0.42.3 templates, including the auth-alert template update applied by system migration `1763020353_update_default_auth_alert_templates.go`. Templates are plain string replacement, not a template language, as upstream.
+Placeholders as upstream: `{APP_NAME}`, `{APP_URL}`, `{TOKEN}`, `{OTP}`, `{OTP_ID}`, `{ALERT_INFO}`, and `{RECORD:<field>}`. Verification, reset and email change default to `{APP_URL}/auth/confirm-…/{TOKEN}`. Rendering translates legacy dashboard paths without changing stored options. The ordinary OAuth2 relay preserves the SSE exchange and redirects to the configured app's success or failure path. The remaining defaults follow upstream v0.42.3, including the auth-alert template update applied by system migration `1763020353_update_default_auth_alert_templates.go`. Templates are plain string replacement, not a template language, as upstream.
 
 ## Rate limits and abuse
 

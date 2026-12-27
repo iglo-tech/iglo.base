@@ -17,6 +17,11 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import {
+  defaultVerificationTemplate,
+  defaultResetPasswordTemplate,
+  defaultConfirmEmailChangeTemplate,
+} from "@/collections/collection-model-auth-templates";
 import { run as runIglo, startServer } from "@test/support/executable";
 import { runUpstream } from "@test/differential/db/fixture";
 import { startUpstream } from "@test/support/upstream";
@@ -124,6 +129,9 @@ async function changeUpstream(): Promise<void> {
       {
         name: "members",
         type: "auth",
+        verificationTemplate: defaultVerificationTemplate,
+        resetPasswordTemplate: defaultResetPasswordTemplate,
+        confirmEmailChangeTemplate: defaultConfirmEmailChangeTemplate,
         listRule: "",
         viewRule: "",
         createRule: "",

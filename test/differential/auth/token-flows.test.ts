@@ -237,7 +237,7 @@ function normalizeMail(raw: string): string {
     text = text.replaceAll(b as string, `<boundary${i}>`);
   });
   text = text.replaceAll("=\n", "");
-  return text.replaceAll(new RegExp(jwtRegex, "g"), "<token>");
+  return text.replaceAll("/_/#/auth/", "/auth/").replaceAll(new RegExp(jwtRegex, "g"), "<token>");
 }
 
 // -------------------------------------------------------------------

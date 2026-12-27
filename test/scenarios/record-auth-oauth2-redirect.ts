@@ -22,8 +22,8 @@ import { events } from "@test/realtime/scenario";
 import type { Observation, RealtimeScenario, ScenarioContext } from "@test/realtime/scenario";
 import type { RealtimeStream } from "@test/realtime/client";
 
-const failure = "../_/#/auth/oauth2-redirect-failure";
-const success = "../_/#/auth/oauth2-redirect-success";
+const failure = "http://localhost:8090/auth/oauth2-redirect-failure";
+const success = "http://localhost:8090/auth/oauth2-redirect-success";
 
 const formHeaders = { "Content-Type": "application/x-www-form-urlencoded" };
 

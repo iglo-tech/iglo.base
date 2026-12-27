@@ -174,6 +174,7 @@ function describeMail(m: SinkMessage) {
     from: header("From"),
     subject: header("Subject"),
     text: plain
+      .replaceAll("/_/#/auth/", "/auth/")
       .replaceAll(/[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, "<token>")
       .replaceAll(/\b\d{8}\b/g, "<otp>"),
   };

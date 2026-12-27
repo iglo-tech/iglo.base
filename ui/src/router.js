@@ -88,32 +88,6 @@ app.routes.superuserOnly = function(path, handler) {
     };
 };
 
-/**
- * Registers a new route with a blank layout.
- * This route layout doesn't perform any access check to allow more advanced customizations.
- *
- * Example:
- *
- * ```js
- * app.routes.blank("#/blank", (route) => {
- *     return t.div({ className: "page" }, "Blank layout page")
- * })
- * ```
- *
- * @param {string} path
- * @param {RouteHandler} handler
- */
-app.routes.blank = function(path, handler) {
-    if (app.store._ready) {
-        throw new Error("the router is already initialized");
-    }
-
-    routeDefs[path] = async (route) => {
-        app.store.showHeader = false;
-        app.store.page = await handler(route);
-    };
-};
-
 const routeDefs = {};
 let destroyRouter;
 export function initRouter() {
@@ -136,30 +110,6 @@ app.routes.guestOnly("#/login", (route) => {
 app.routes.guestOnly("#/request-password-reset", async (route) => {
     const { pageRequestSuperuserPasswordReset } = await import("@/auth/pageRequestSuperuserPasswordReset");
     return pageRequestSuperuserPasswordReset(route);
-});
-
-// email confirmation actions
-app.routes.blank("#/auth/confirm-password-reset/{token}", async (route) => {
-    const { pageConfirmPasswordReset } = await import("@/auth/pageConfirmPasswordReset");
-    return pageConfirmPasswordReset(route);
-});
-app.routes.blank("#/auth/confirm-verification/{token}", async (route) => {
-    const { pageConfirmVerification } = await import("@/auth/pageConfirmVerification");
-    return pageConfirmVerification(route);
-});
-app.routes.blank("#/auth/confirm-email-change/{token}", async (route) => {
-    const { pageConfirmEmailChange } = await import("@/auth/pageConfirmEmailChange");
-    return pageConfirmEmailChange(route);
-});
-
-// oauth2 redirect pages
-app.routes.blank("#/auth/oauth2-redirect-success", async (route) => {
-    const { pageOAuth2RedirectSuccess } = await import("@/auth/pageOAuth2RedirectSuccess");
-    return pageOAuth2RedirectSuccess(route);
-});
-app.routes.blank("#/auth/oauth2-redirect-failure", async (route) => {
-    const { pageOAuth2RedirectFailure } = await import("@/auth/pageOAuth2RedirectFailure");
-    return pageOAuth2RedirectFailure(route);
 });
 
 app.routes.superuserOnly("#/collections", pageCollections);

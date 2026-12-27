@@ -51,9 +51,9 @@ export interface RunResult {
 }
 
 // A fresh `users` is superuser-only in iglo.base (D48, checked by
-// fresh-install.test.ts). An iglo.base site starts with upstream's rules, so
-// that every other difference still shows.
-async function withUpstreamRules(site: Site): Promise<void> {
+// fresh-install.test.ts). Give both sites the same initial rules and mail
+// templates so the snapshots still expose differences introduced by migrations.
+async function withUpstreamDefaults(site: Site): Promise<void> {
   if (site.kind === "upstream" || existsSync(site.dataDir)) {
     return;
   }
@@ -72,6 +72,9 @@ async function withUpstreamRules(site: Site): Promise<void> {
   rmSync(empty, { recursive: true });
   const db = new Database(join(site.dataDir, "data.db"));
   try {
+    db.query(
+      "UPDATE _collections SET options=replace(options, '{APP_URL}/auth/', '{APP_URL}/_/#/auth/') WHERE type='auth'",
+    ).run();
     const owner = "id = @request.auth.id";
     db.query(
       "UPDATE _collections SET listRule=?, viewRule=?, createRule='', updateRule=?, deleteRule=? WHERE name='users'",
@@ -83,7 +86,7 @@ async function withUpstreamRules(site: Site): Promise<void> {
 
 // Runs the binary in the site's root, with stdin given or closed.
 export async function runIn(site: Site, args: Array<string>, stdin?: string): Promise<RunResult> {
-  await withUpstreamRules(site);
+  await withUpstreamDefaults(site);
   const proc = Bun.spawn([await binaryOf(site.kind), ...args, "--dir", site.dataDir], {
     cwd: site.root,
     stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),

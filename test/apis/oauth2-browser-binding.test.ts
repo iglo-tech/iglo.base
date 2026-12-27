@@ -21,8 +21,8 @@ import type { JsonObject } from "@test/support/json";
 const managedId = "_pb_users_auth_";
 const users = "/api/collections/users";
 const relay = "/api/oauth2-redirect";
-const relayFailure = "../_/#/auth/oauth2-redirect-failure";
-const relaySuccess = "../_/#/auth/oauth2-redirect-success";
+const relayFailure = "https://app.example.test/base/auth/oauth2-redirect-failure";
+const relaySuccess = "https://app.example.test/base/auth/oauth2-redirect-success";
 const ipHeader = "X-Client-IP";
 const visitorIP = "203.0.113.7";
 
@@ -161,6 +161,7 @@ async function fixture(options: { unmanaged: boolean; publicOrigin?: string }) {
   }
   // the worst case for address checks: a trusted header any client can send
   changeSettings(dataDir, (settings) => {
+    settings.meta = { ...settings.meta, appURL: "https://app.example.test/base/" };
     settings.trustedProxy = { headers: [ipHeader], useLeftmostIP: true };
     settings.batch = { ...(settings.batch as JsonObject), enabled: true };
   });
@@ -413,6 +414,8 @@ describe("every OAuth2 collection is managed", () => {
       });
       stream.close();
       expect(response.headers.get("location")).toBe(location);
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("cache-control")).toBe("no-store");
     }
   });
 });

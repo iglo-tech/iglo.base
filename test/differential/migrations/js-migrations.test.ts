@@ -675,7 +675,9 @@ const tokens = {
 };
 
 function normalizeFile(text: string): string {
-  return text.replaceAll(generatedId, '"$1": "GENERATED"');
+  return text
+    .replaceAll("{APP_URL}/_/#/auth/", "{APP_URL}/auth/")
+    .replaceAll(generatedId, '"$1": "GENERATED"');
 }
 
 function normalizedFiles(s: Site): Array<[string, string]> {
