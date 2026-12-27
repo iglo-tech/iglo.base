@@ -582,6 +582,30 @@ describe("server-only", () => {
     }
   });
 
+  test("unset cookie flags and later edits to the options preserve private defaults", async () => {
+    const cookieOptions: NonNullable<AuthOptions["cookieOptions"]> = {
+      httpOnly: undefined,
+      sameSite: undefined,
+    };
+    const auth = setup({ mode: "server-only", readableCookie: false, cookieOptions });
+    const checkCookie = async () => {
+      const result = await auth.session(request("/login", { method: "POST", origin: APP }));
+      if ("response" in result) {
+        throw new Error("expected a session");
+      }
+      await result.session.server.collection("users").authWithPassword("first@example.com", "pass");
+      const line = cookieLine(result.headers(), "__Host-pb_auth");
+      expect(line).toContain("HttpOnly");
+      expect(line).toContain("SameSite=Lax");
+      expect(line).toContain("Secure");
+    };
+    await checkCookie();
+    cookieOptions.httpOnly = false;
+    cookieOptions.secure = false;
+    cookieOptions.sameSite = "none";
+    await checkCookie();
+  });
+
   test("a failed refresh cannot turn an unverified cookie record into a session", async () => {
     const auth = setup({
       mode: "server-only",

@@ -88,6 +88,7 @@ export interface ResolvedAdapterOptions extends AdapterOptions {
 
 /** Resolves the access mode once, before the framework mounts any routes. */
 export function resolveAdapterOptions(options: AdapterOptions): ResolvedAdapterOptions {
+  const cookieOptions = { ...options.cookieOptions };
   const browser = !!options.superuser || options.readableCookie === true;
   const mode = options.mode ?? (browser ? "browser" : "server-only");
   if (mode !== "server-only" && mode !== "browser") {
@@ -97,19 +98,22 @@ export function resolveAdapterOptions(options: AdapterOptions): ResolvedAdapterO
     throw new TypeError("browser mode needs a superuser client or readableCookie: true");
   }
   if (mode === "server-only") {
-    if (browser || options.cookieOptions?.httpOnly === false) {
+    if (browser || cookieOptions.httpOnly === false) {
       throw new TypeError("server-only mode requires an HttpOnly session without browser tokens");
     }
     if (
       options.csrf === false ||
       options.secure === false ||
-      options.cookieOptions?.secure === false ||
-      (options.cookieOptions?.sameSite !== undefined &&
-        options.cookieOptions.sameSite !== "lax" &&
-        options.cookieOptions.sameSite !== "strict")
+      cookieOptions.secure === false ||
+      (cookieOptions.sameSite !== undefined &&
+        cookieOptions.sameSite !== "lax" &&
+        cookieOptions.sameSite !== "strict")
     ) {
       throw new TypeError("server-only mode requires CSRF protection and secure SameSite cookies");
     }
+    // A spread of explicitly undefined flags must not erase the private defaults.
+    cookieOptions.httpOnly = true;
+    cookieOptions.sameSite ??= "lax";
   }
   const routes: AdapterRoutes = {
     renew: mode === "server-only" ? false : (options.routes?.renew ?? DEFAULT_ROUTES.renew),
@@ -117,7 +121,7 @@ export function resolveAdapterOptions(options: AdapterOptions): ResolvedAdapterO
     oauth2Start: options.routes?.oauth2Start ?? DEFAULT_ROUTES.oauth2Start,
     oauth2Callback: options.routes?.oauth2Callback ?? DEFAULT_ROUTES.oauth2Callback,
   };
-  return { ...options, mode, routes };
+  return { ...options, mode, routes, cookieOptions };
 }
 
 /** The cookie security this request's app uses: the option, else the app origin, else the request. */
