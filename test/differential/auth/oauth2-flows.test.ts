@@ -183,7 +183,12 @@ describe("the popup flow", () => {
               providers: (
                 methods.json["oauth2"] as { providers: Array<{ name: string }> }
               ).providers.map((p) => p.name),
-              redirect: [redirect.status, redirect.headers.get("location")],
+              redirect: [
+                redirect.status,
+                redirect.headers
+                  .get("location")
+                  ?.replace("../_/#/auth/", "http://localhost:8090/auth/"),
+              ],
               message,
               auth,
               tokenRequest: provider.requests.findLast((r) => r.path === "/token")?.body,

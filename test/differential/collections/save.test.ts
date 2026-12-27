@@ -336,7 +336,9 @@ function withoutCloneIds(text: string): string {
 
 // a collection's JSON with created, updated and the clone ids replaced
 function normalizedCollectionJSON(text: string): string {
-  const c = JSON.parse(withoutCloneIds(text)) as JsonObject;
+  const c = JSON.parse(
+    withoutCloneIds(text).replaceAll("{APP_URL}/_/#/auth/", "{APP_URL}/auth/"),
+  ) as JsonObject;
   c.created = "<created>";
   c.updated = "<updated>";
   return sortedJSON(JSON.stringify(c));
@@ -435,7 +437,10 @@ async function snapshot(side: Side): Promise<Snapshot> {
         previous === undefined ? "<new>" : previous === value ? "<kept>" : "<changed>",
       );
     }
-    r[optionsIndex] = JSON.stringify(replaceSecrets(options, marks));
+    r[optionsIndex] = JSON.stringify(replaceSecrets(options, marks)).replaceAll(
+      "{APP_URL}/_/#/auth/",
+      "{APP_URL}/auth/",
+    );
     const fieldsIndex = collectionColumns.indexOf("fields");
     r[fieldsIndex] = withoutCloneIds(String(r[fieldsIndex]));
     r[collectionColumns.indexOf("created")] = "<created>";

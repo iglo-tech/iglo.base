@@ -72,6 +72,9 @@ async function withUpstreamRules(site: Site): Promise<void> {
   rmSync(empty, { recursive: true });
   const db = new Database(join(site.dataDir, "data.db"));
   try {
+    db.query(
+      "UPDATE _collections SET options=replace(options, '{APP_URL}/auth/', '{APP_URL}/_/#/auth/') WHERE type='auth'",
+    ).run();
     const owner = "id = @request.auth.id";
     db.query(
       "UPDATE _collections SET listRule=?, viewRule=?, createRule='', updateRule=?, deleteRule=? WHERE name='users'",

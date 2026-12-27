@@ -513,8 +513,15 @@ export function compareResponses(
     return differences;
   }
 
-  const upText = utf8Text(upstream.body);
-  const igText = utf8Text(igloBase.body);
+  // New collection defaults differ. Existing fixture collections keep their legacy templates.
+  const normalizeTemplates = (body: Uint8Array) => {
+    const raw = utf8Text(body);
+    return context.request.url.startsWith("/api/collections")
+      ? raw?.replaceAll("{APP_URL}/_/#/auth/confirm-", "{APP_URL}/auth/confirm-")
+      : raw;
+  };
+  const upText = normalizeTemplates(upstream.body);
+  const igText = normalizeTemplates(igloBase.body);
   const upJson = upText === undefined ? undefined : tryParse(upText);
   const igJson = igText === undefined ? undefined : tryParse(igText);
   if (upJson && igJson) {

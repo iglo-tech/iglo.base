@@ -456,8 +456,9 @@ export class EmailTemplate {
     // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- placeholder values are any value castToString converts (the test and callers pass unknown-valued maps, test/collections/collection-model-auth-options.test.ts); a narrower value type would reject them
     placeholders: Readonly<Record<string, unknown>> | ReadonlyMap<string, unknown> | null,
   ): [subject: string, body: string] {
-    let body = this.body;
-    let subject = this.subject;
+    // Existing PocketBase databases keep their stored templates for rollback.
+    let body = this.body.replaceAll("/_/#/auth/", "/auth/");
+    let subject = this.subject.replaceAll("/_/#/auth/", "/auth/");
 
     const entries: Array<[string, unknown]> =
       placeholders === null

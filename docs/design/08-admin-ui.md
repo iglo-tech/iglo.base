@@ -19,6 +19,7 @@ Changes to upstream's `ui/` are kept small and listed in `ui/PATCHES.md`, one en
 
 | Change | Why |
 |---|---|
+| Drop the five end-user auth pages and blank routes | Confirmation and OAuth2 popup results belong to the consumer app |
 | Stop loading `/_/extensions.js` in `src/main.js` | No dashboard extensions. The endpoint still returns an empty script for cached old builds |
 | Settings → Import collections: drop the Go part of the "use Go or JS migrations" hint; JS migrations are supported (D23) | Go migrations do not exist |
 | Settings → Crons: the hint "jobs can be registered with Go or JavaScript" says that iglo.base has no app cron jobs | Nothing registers jobs (D5) |

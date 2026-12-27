@@ -104,7 +104,7 @@ test("`_migrations` has upstream's files, in order, with microsecond times", () 
 });
 
 test("`_collections` rows equal upstream's but the generated values", () => {
-  // the one difference by design: users starts superuser-only (D48)
+  // Users starts superuser-only (D48), and action links belong to the app.
   const ownerRule = "id = @request.auth.id";
   const locked = {
     listRule: null,
@@ -121,9 +121,10 @@ test("`_collections` rows equal upstream's but the generated values", () => {
     updateRule: ownerRule,
     deleteRule: ownerRule,
   });
-  const expected = upstreamFresh.collections.map((row) =>
-    row.name === "users" ? { ...row, ...locked } : row,
-  );
+  const expected = upstreamFresh.collections.map((row) => ({
+    ...(row.name === "users" ? { ...row, ...locked } : row),
+    options: String(row.options).replaceAll("/_/#/auth/", "/auth/"),
+  }));
   expect(normalizedCollections(igloFresh)).toEqual(
     normalizedCollections({ ...upstreamFresh, collections: expected }),
   );

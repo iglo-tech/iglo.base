@@ -261,7 +261,21 @@ The iglo.tech deployment default is to restrict `/_/*` to operators with one rev
 
 Leave `/api/*` reachable by client apps. The dashboard uses that same API, including superuser sign-in, so keep PocketBase authentication and collection rules in place. From outside the operator group, check that `/_/` prompts for access or denies the request and `/api/health` still returns 200.
 
-**Before enabling the rule**, check end-user authentication. PocketBase’s default verification, password reset and email change links and OAuth2 popup result pages use `/_/#/auth/…`. The proxy sees only `/_/`. For public users, point the email templates at your own confirmation pages and test the OAuth2 flow with the rule enabled.
+### Application-owned auth
+
+Set **Settings → Application → Application URL** (`meta.appURL`) to the trusted HTTPS base URL of the consumer app, without a trailing slash, query or fragment. The development default is `http://localhost:8090`. Serve these routes in the app. Each submits JSON to `POST /api/collections/{collection}/{action}` on iglo.base. A successful confirmation returns 204.
+
+| App route | Action | JSON fields |
+|---|---|---|
+| `/auth/confirm-verification/{TOKEN}` | `confirm-verification` | `token` |
+| `/auth/confirm-password-reset/{TOKEN}` | `confirm-password-reset` | `token`, `password`, `passwordConfirm` |
+| `/auth/confirm-email-change/{TOKEN}` | `confirm-email-change` | `token`, current `password` |
+
+Choose the collection on the server. For multiple collections give each its own template path. Ask for confirmation before submitting so mail scanners cannot consume links. Keep tokens out of proxy logs, analytics and referrers. Use `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. OTP and login alerts require no pages.
+
+Existing templates stay on disk. At send time iglo.base maps the legacy `/_/#/auth/` segment to `/auth/`. Update any hard-coded hostnames and replace outstanding links by requesting fresh emails after cutover. The dashboard can still request a superuser reset. Set a separate `_superusers` reset template with an operator-only app URL that submits to `/api/collections/_superusers/confirm-password-reset`, or recover with `iglo-base superuser upsert`. The shared default URL must be trusted with reset tokens.
+
+For ordinary OAuth2 popups, keep the provider callback at `/api/oauth2-redirect`. The SDK receives the result over realtime. Serve `/auth/oauth2-redirect-success` and `/auth/oauth2-redirect-failure` in the app to tell the user they can close the window. These redirects carry no credentials and prove no login. [Managed OAuth2](oauth2.md) uses its own callback.
 
 ### Proxy settings
 

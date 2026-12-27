@@ -267,7 +267,7 @@ function normalize(raw: string): Normalized {
 function expectSameMessages(up: string, ig: string): void {
   const a = normalize(up);
   const b = normalize(ig);
-  expect(b.text).toBe(a.text);
+  expect(b.text).toBe(a.text.replaceAll("/_/#/auth/", "/auth/"));
   expect(b.claims.length).toBe(a.claims.length);
   a.claims.forEach((claims, i) => {
     const other = b.claims[i] as JsonObject;

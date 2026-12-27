@@ -27,6 +27,7 @@ let since: number;
 
 beforeEach(async () => {
   app = await openFixtureApp();
+  app.settings.Meta.AppURL = "https://app.example.test/base";
   const sink = sharedSmtpSink();
   Object.assign(app.settings.SMTP, { Enabled: true, Host: "127.0.0.1", Port: sink.port });
 
@@ -97,7 +98,7 @@ test("SendRecordPasswordReset", async () => {
   const html = lastHTML("test@example.com");
   for (const part of [
     escape(user.getString("name")) + "{RECORD:tokenKey}", // the record name as {RECORD:name}
-    "http://localhost:8090/_/#/auth/confirm-password-reset/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.",
+    "https://app.example.test/base/auth/confirm-password-reset/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.",
   ]) {
     expect(html).toContain(part);
   }
@@ -109,7 +110,7 @@ test("SendRecordVerification", async () => {
   const html = lastHTML("test@example.com");
   for (const part of [
     escape(user.getString("name")) + "{RECORD:tokenKey}", // the record name as {RECORD:name}
-    "http://localhost:8090/_/#/auth/confirm-verification/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.",
+    "https://app.example.test/base/auth/confirm-verification/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.",
   ]) {
     expect(html).toContain(part);
   }
@@ -121,7 +122,7 @@ test("SendRecordChangeEmail", async () => {
   const html = lastHTML("new_test@example.com");
   for (const part of [
     escape(user.getString("name")) + "{RECORD:tokenKey}", // the record name as {RECORD:name}
-    "http://localhost:8090/_/#/auth/confirm-email-change/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.",
+    "https://app.example.test/base/auth/confirm-email-change/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.",
   ]) {
     expect(html).toContain(part);
   }

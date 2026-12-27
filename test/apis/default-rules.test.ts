@@ -89,6 +89,18 @@ test("a new collection is superuser-only however it is created", async () => {
     expect(await get(name)).toMatchObject(locked);
   }
 
+  for (const name of ["users", "_superusers", "api_auth"]) {
+    const auth = await get(name);
+    expect(JSON.stringify(auth)).not.toContain("/_/#/auth/");
+    for (const [field, action] of [
+      ["verificationTemplate", "confirm-verification"],
+      ["resetPasswordTemplate", "confirm-password-reset"],
+      ["confirmEmailChangeTemplate", "confirm-email-change"],
+    ] as const) {
+      expect((auth[field] as JsonObject)["body"]).toContain(`{APP_URL}/auth/${action}/{TOKEN}`);
+    }
+  }
+
   const collections = ["base", "auth"].map((type) => ({ name: `import_${type}`, type }));
   const imported = await call("PUT", "/api/collections/import", { collections }, superuser);
   expect(imported.status).toBe(204);

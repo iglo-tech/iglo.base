@@ -20,6 +20,8 @@ afterAll(async () => {
 });
 
 test("the installer link creates the first superuser and lands on Collections", async () => {
+  await browser.open(`${fx.server.url}/_/#/auth/confirm-verification/unused`);
+  await browser.waitForText("Superuser login");
   const link = await installerLink(fx.server);
   await browser.open(link);
   await browser.waitForText("Setup your iglo.base instance");

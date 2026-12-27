@@ -290,8 +290,11 @@ describe("stored _collections rows", () => {
     const row = rows.get(m.id) as JsonObject;
     const model = withGenerated(newAuthCollection(m.name), row);
     expect(model.id).toBe(m.id);
-    expect(driverValues(model.dbExport())).toEqual(row);
-    expect(model.string()).toBe(m.getBody);
+    expect(driverValues(model.dbExport())).toEqual({
+      ...row,
+      options: String(row.options).replaceAll("/_/#/auth/", "/auth/"),
+    });
+    expect(model.string()).toBe(m.getBody.replaceAll("/_/#/auth/", "/auth/"));
   });
 
   test("NewViewCollection matches a minimal create (id, indexes, options)", () => {
