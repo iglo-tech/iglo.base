@@ -4,6 +4,12 @@ iglo.base is a port of PocketBase v0.42.3. Your data, your SDKs and your API cal
 
 For the API itself (endpoints, filters, rules, realtime) use PocketBase's documentation at [pocketbase.io/docs](https://pocketbase.io/docs/). It applies to iglo.base. Every API response is compared with PocketBase v0.42.3 by a test suite; the differences below are the ones that are known and intended.
 
+## End-user authentication
+
+The dashboard under `/_/` is for operators. The consumer app handles verification, password reset and email change at `{APP_URL}/auth/confirm-…/{TOKEN}`. Existing PocketBase templates keep their stored values. iglo.base translates the old dashboard path when sending mail.
+
+The ordinary OAuth2 popup relay still delivers the result over realtime. It redirects the popup to `/auth/oauth2-redirect-success` or `/auth/oauth2-redirect-failure` on the configured app. See [application-owned auth](operations.md#application-owned-auth) for setup, including superuser recovery.
+
 ## OAuth2
 
 Review the [OAuth2 migration guide](oauth2.md) for signup field restrictions, unverified accounts and optional server-managed callbacks.

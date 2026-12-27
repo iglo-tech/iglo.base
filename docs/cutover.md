@@ -23,6 +23,7 @@ What does not carry over:
 - `--hooksDir`, `--hooksWatch` and `--hooksPool`: iglo.base refuses them and exits with status 1. Remove them from the command line (PocketBase Docker images often pass `--hooksDir` even when no hooks are used).
 - A `pb_hooks/` directory next to `pb_data`, even an empty one, makes iglo.base print a warning on stderr at start. Move it away if it holds no hooks.
 - `--https` and `serve example.com`: iglo.base serves plain HTTP only ([D30](design/10-decisions.md#d30-no-tls-in-the-app)). TLS ends at the reverse proxy.
+- End-user dashboard pages are gone. Set `meta.appURL` to the consumer app and prepare its [confirmation and OAuth2 result routes](operations.md#application-owned-auth) before switching. Check custom templates and superuser recovery. Ask users with pending dashboard links to request new mail after the switch.
 - Anything else listed in [Differences from PocketBase](differences.md): read it once before the switch.
 
 The `--dir` default is `pb_data` next to the executable, as in PocketBase. Pass `--dir` explicitly and keep the same value in both binaries.
