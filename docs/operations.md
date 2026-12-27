@@ -255,6 +255,16 @@ docker run -d --name iglo --restart unless-stopped \
 
 iglo.base serves plain HTTP. Let a reverse proxy end TLS. Keep iglo.base on `127.0.0.1:8090` and open only the proxy's ports 80 and 443.
 
+### Dashboard access
+
+The iglo.tech deployment default is to restrict `/_/*` to operators with one reverse proxy rule. In Cloudflare Access, use a [self-hosted application path](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/) such as `api.example.com/_` to cover the parent and all descendants. This includes the installer, login, dashboard and assets. Prevent direct access to the origin. The TLS examples below need this access policy separately.
+
+Leave `/api/*` reachable by client apps. The dashboard uses that same API, including superuser sign-in, so keep PocketBase authentication and collection rules in place. From outside the operator group, check that `/_/` prompts for access or denies the request and `/api/health` still returns 200.
+
+**Before enabling the rule**, check end-user authentication. PocketBase’s default verification, password reset and email change links and OAuth2 popup result pages use `/_/#/auth/…`. The proxy sees only `/_/`. For public users, point the email templates at your own confirmation pages and test the OAuth2 flow with the rule enabled.
+
+### Proxy settings
+
 Two things matter for the proxy:
 
 - **Realtime uses server-sent events (SSE).** `GET /api/realtime` is a response that stays open and sends events whenever they happen. The proxy must not buffer it and must not close it for being idle. The server sends `X-Accel-Buffering: no`, and closes a connection after 5 minutes without a message and after 30 minutes in all; the client SDKs then reconnect. Set the read timeout of the proxy above 5 minutes.
