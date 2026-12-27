@@ -12,8 +12,7 @@ A SvelteKit 2 app that uses iglo.base's server-side rendering support through th
   users collection has, and the adapter's callback signs the user in and returns to `/`;
 - a browser client for realtime updates, started from a short-lived token (`/live`).
 
-The adapter answers `/api/pb/renew`, `/api/pb/popup` and the OAuth2 routes itself. The app
-does not define them.
+The default is server-only. The adapter handles OAuth2 redirects. Browser mode adds `/api/pb/renew`, `/api/pb/popup` and live updates. Enable it by supplying a public URL and one of the browser credential options below.
 
 ## Run it
 
@@ -25,7 +24,6 @@ bun install
 bun run build
 PORT=3000 ORIGIN=http://localhost:3000 APP_ORIGIN=http://localhost:3000 \
   PB_URL=http://127.0.0.1:8090 \
-  PB_SUPERUSER_EMAIL=test@example.com PB_SUPERUSER_PASSWORD=1234567890 \
   bun run start
 ```
 
@@ -34,8 +32,8 @@ Environment variables:
 | Variable | Meaning |
 |---|---|
 | `PB_URL` | iglo.base's URL as the app server reaches it. Required. |
-| `PB_PUBLIC_URL` | iglo.base's URL as the browser reaches it. Default `PB_URL`. |
-| `PB_SUPERUSER_EMAIL`, `PB_SUPERUSER_PASSWORD` | A superuser that mints browser tokens. Required unless `PB_READABLE_COOKIE=1`. |
+| `PB_PUBLIC_URL` | iglo.base's URL as the browser reaches it. Browser mode only. |
+| `PB_SUPERUSER_EMAIL`, `PB_SUPERUSER_PASSWORD` | A superuser that mints browser tokens. Optional. |
 | `PB_READABLE_COOKIE` | `1` selects the fallback without superuser credentials. The session cookie is then readable by page scripts, and no superuser client is created. |
 | `APP_ORIGIN` | The app's public origin, such as `https://app.example.com`. Required. |
 | `PORT`, `HOST`, `ORIGIN` | Read by `adapter-node` (`ORIGIN` is the public origin, the same as `APP_ORIGIN`). |
@@ -45,7 +43,7 @@ OAuth2 callbacks: the redirect flow this example uses needs `<APP_ORIGIN>/api/pb
 For the fallback, run it without the superuser variables:
 
 ```sh
-PB_READABLE_COOKIE=1 PB_URL=http://127.0.0.1:8090 APP_ORIGIN=http://localhost:3000 \
+PB_READABLE_COOKIE=1 PB_PUBLIC_URL=http://127.0.0.1:8090 PB_URL=http://127.0.0.1:8090 APP_ORIGIN=http://localhost:3000 \
   ORIGIN=http://localhost:3000 PORT=3000 bun run start
 ```
 
@@ -70,6 +68,5 @@ in this example or commit them to the repository.
 ## Files
 
 - `src/hooks.server.ts`: the adapter's `handle` hook, for every request.
-- `src/lib/server/auth.ts`: creates the adapter once per process, with the superuser client
-  (unless `PB_READABLE_COOKIE=1`).
+- `src/lib/server/auth.ts`: creates the adapter once per process, with optional browser credentials.
 - `src/app.d.ts`: `App.Locals` extends `SvelteKitLocals`.

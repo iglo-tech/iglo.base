@@ -15,7 +15,7 @@ function required(name: string): string {
 
 async function create(): Promise<SvelteKitAuth> {
   const url = required("PB_URL");
-  const superuser = readable
+  const superuser = readable || !env.PB_SUPERUSER_EMAIL
     ? undefined
     : await createSuperuserClient({
         url,

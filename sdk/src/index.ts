@@ -7,6 +7,7 @@ export * from "@sdk/services/CollectionService";
 export * from "@sdk/services/HealthService";
 export * from "@sdk/services/LogService";
 export * from "@sdk/services/RealtimeService";
+export * from "@sdk/services/FetchEventSource";
 export * from "@sdk/services/RecordService";
 export * from "@sdk/services/CrudService";
 export * from "@sdk/services/BatchService";

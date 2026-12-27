@@ -167,7 +167,7 @@ function storeWriter(cookies: NextCookieStore): (toSet: Array<CookieToSet>) => v
  * On Edge the package's browser condition resolves to a stub, so the import fails at build time
  * or the app answers every request with the stub's error (docs/design/13-ssr.md, "Runtime").
  *
- * @throws {TypeError} without a superuser client and without `readableCookie: true`
+ * Defaults to server-only sessions. Browser access must be enabled explicitly.
  */
 export function createNextAuth(options: NextAuthOptions): NextAuth {
   const resolved = resolveAdapterOptions(options);

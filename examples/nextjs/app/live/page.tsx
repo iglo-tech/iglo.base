@@ -6,10 +6,10 @@ export default async function Live() {
   const { browserToken } = await currentSession();
   // a short token minted for this page; the session token itself never reaches the browser
   const session = await browserToken();
-  if (!session) {
+  if (!session || !process.env.PB_PUBLIC_URL) {
     return (
       <main>
-        <p>not signed in</p>
+        <p>Browser access requires a public URL and a signed-in browser session.</p>
       </main>
     );
   }
@@ -21,7 +21,7 @@ export default async function Live() {
         record={session.record}
         serverTime={session.serverTime}
         expiresAt={session.expiresAt}
-        url={process.env.PB_PUBLIC_URL ?? process.env.PB_URL ?? ""}
+        url={process.env.PB_PUBLIC_URL}
         renewUrl="/api/pb/renew"
       />
     </main>

@@ -72,8 +72,7 @@ function astroOptions(options: SerializeOptions | undefined) {
 }
 
 /**
- * Creates the Astro auth. Throws a `TypeError` without a superuser client and without
- * `readableCookie: true` (see `resolveAdapterOptions`).
+ * Creates the Astro auth. Defaults to server-only sessions (see `resolveAdapterOptions`).
  */
 export function createAstroAuth(options: AdapterOptions): AstroAuth {
   const resolved: ResolvedAdapterOptions = resolveAdapterOptions(options);

@@ -6,13 +6,82 @@ The SDK does the parts that are easy to get wrong: a client for each request, th
 
 If you are moving from PocketBase, start with [the problems PocketBase lists](#the-problems-pocketbase-lists).
 
+## Private backends
+
+Keep iglo.base on the server network. Give the app its private `PB_URL` and the app's public `APP_ORIGIN`. The app serves every form, email destination and data route. Only the server talks to iglo.base. This is the default for Next.js, SvelteKit, Nuxt, Astro and React Router when you omit both browser credentials and `readableCookie`. For example, the React Router setup is
+
+```ts
+import { createSessionCache } from "@iglo.tech/iglo.base/ssr";
+import { createReactRouterAuth } from "@iglo.tech/iglo.base/ssr/react-router";
+
+const auth = createReactRouterAuth({
+  mode: "server-only",
+  url: process.env.PB_URL!,
+  origin: process.env.APP_ORIGIN!,
+  sessionCache: createSessionCache(),
+});
+```
+
+Use these shared options with any adapter and keep its framework-specific request hook. In this mode `browserToken()` and `pbBrowserToken()` resolve to `null`. The adapter leaves renewal and popup handoff paths to the app even if configured. The server-side OAuth2 redirect flow remains available for providers that return by GET. The browser examples later in this guide are optional and require browser mode.
+
+A request with a session gets an isolated client. On HTTPS the cookie uses `__Host-pb_auth`, `Path=/`, `HttpOnly`, `Secure` and `SameSite=Lax`. HTTP loopback development omits `Secure` and the prefix. A failed session check cannot turn user-edited cookie data into an authenticated record. The adapter checks the origin on cookie-bearing mutations and applies `SSR_NO_CACHE_HEADERS` to session responses and mutations, including MFA challenges. Keep the framework's own CSRF checks. Validate the public origin on login too. Preserve private headers on redirects and exceptions, and never serialize the client, session, raw error or token into page data.
+
+The [runnable Bun backend](../examples/bun/README.md) shows login, logout, forced refresh, OTP, MFA, password reset and email actions with plain Web requests. The [Next.js](../examples/nextjs) and [SvelteKit](../examples/sveltekit) examples also start in this mode with just the two URLs. Set [the application URL](operations.md#application-owned-auth) to your app before sending mail.
+
+### Bearer requests
+
+For a separate mobile or API route, create one client per request. Use a collection fixed by the server. `createBearerClient` ignores cookies, requires a single Bearer credential and verifies it through the collection's auth-refresh endpoint. Use refreshable user tokens. Discard the client when the handler returns.
+
+```ts
+import { ClientResponseError } from "@iglo.tech/iglo.base";
+import { createBearerClient, SSR_NO_CACHE_HEADERS } from "@iglo.tech/iglo.base/ssr";
+
+async function me(request: Request) {
+  const headers = SSR_NO_CACHE_HEADERS;
+  try {
+    const pb = await createBearerClient({ request, collection: "users", url: process.env.PB_URL! });
+    return Response.json({ id: pb.authStore.record?.id }, { headers });
+  } catch (error) {
+    const denied = error instanceof ClientResponseError && [401, 403].includes(error.status);
+    return new Response(null, { status: denied ? 401 : 503, headers });
+  }
+}
+```
+
+### Restricted workers
+
+Provision an ordinary auth collection named `workers` using an operator account or migration. Keep its list, view, create, update, delete and manage rules locked. Enable password login and provision one identity per workload. Keep administration, login credentials for other roles and user cookies out of the worker. On a dedicated work collection, set list, view and update rules to `@request.auth.collectionName = "workers"` and leave create and delete locked. Narrow that rule to an assignment or tenant when workers do not share all the work. Restrict changes to ownership and input fields with `@request.body.owner:changed = false` and equivalent checks.
+
+```ts
+import { createServiceClient } from "@iglo.tech/iglo.base/ssr";
+
+const worker = await createServiceClient({
+  url: process.env.PB_URL!,
+  collection: "workers",
+  identity: process.env.WORKER_EMAIL!,
+  password: process.env.WORKER_PASSWORD!,
+});
+const jobs = worker.collection("work_items");
+const page = await jobs.getList(1, 25, { filter: "done = false" });
+```
+
+Share this client only within that worker. It keeps its session in memory, disables duplicate-request cancellation and sends requests with `cache: "no-store"`. At the next request it refreshes within 60 seconds of expiry (at most half the token lifetime). Set `autoRefreshThreshold` in seconds, or use zero to sign in only when expired. Concurrent calls share the in-flight renewal. A refused refresh (401) or expiry uses one password login. A data 401 invalidates that session and only GET and HEAD may retry once. Mutations are never replayed. A 403, rate limit or unavailable server is returned to the caller. Use bounded backoff in the worker and keep its credentials in the process's secret store.
+
+Rotate by creating a second identity with the same restricted access. Start a new client, verify one permitted operation and one denial, drain the old client's work and close its realtime subscriptions. Then disable or delete the old identity and remove its credentials. For an in-place password change, recreate the client with the new password. A client with the old password fails closed after revocation.
+
+### Realtime in Bun
+
+`await worker.collection("work_items").subscribe("*", onChange)` returns an async unsubscribe function. Call it in `finally`, or use `await worker.realtime.unsubscribe()` on shutdown. The SDK selects the runtime's EventSource when available and a streaming fetch otherwise. Authentication travels on the subscription POST. The SDK reconnects and resubmits subscriptions on a dropped connection. Re-read authoritative state after reconnect because events missed offline are not replayed.
+
+For an injected transport set `worker.realtime.eventSourceFactory = url => new FetchEventSource(url, myFetch)` before the first subscription. Import `FetchEventSource` from `@iglo.tech/iglo.base`. A custom factory returns one `RealtimeEventSource` per connection and leaves retry scheduling to the SDK.
+
 ## The problems PocketBase lists
 
 PocketBase's [how-to guide](https://pocketbase.io/docs/how-to-use/#why-not-js-ssr) lists four problems with JS SSR. This table shows what the SDK does for each one, and what your app still has to do.
 
 | PocketBase's warning | What the SDK does | What your app still has to do |
 |---|---|---|
-| Security issues from an incorrectly initialized and shared SDK instance in a long-running server process | A new server client for each request, resumed from that request's cookie. It is never shared, and it is never reused across requests. Every request is sent with `cache: "no-store"`. The only long-lived client is the superuser client, which mints browser tokens and never answers a user's request. | Create a server client in each request, never as a module-level `pb` that serves users. Keep superuser credentials on the server. Do not use the superuser client for a user's data calls. |
+| Security issues from an incorrectly initialized and shared SDK instance in a long-running server process | A new server client for each request, resumed from that request's cookie. It is never shared, and it is never reused across requests. Every request is sent with `cache: "no-store"`. Keep worker and optional browser-minting clients separate from user requests. | Create a server client in each request, never as a module-level `pb` that serves users. Keep superuser credentials on the server. Do not use the superuser client for a user's data calls. |
 | OAuth2 is hard to do server-side, or mixes client-side handling with a shared cookie | The redirect flow runs on the server (`startOAuth2`, `completeOAuth2`). It checks `state` and PKCE, and keeps its temporary state in a 10-minute cookie. Providers that return by POST, such as Sign in with Apple, use a popup flow that hands the token to the server, which then sets the session cookie. | Register each provider's redirect URL for the flow you use: the app's callback for the redirect flow, and iglo.base's `/api/oauth2-redirect` for the popup flow (see [OAuth2 providers](#oauth2-providers)). Choose the popup flow for providers that return by POST. Decide where users go after sign-in (`redirectTo`). Set the public `origin` when the app runs behind a proxy. |
 | Proxying realtime connections duplicates what PocketBase already does | The server mints a short-lived browser token for each page with `impersonate` (15 minutes by default). The browser connects to iglo.base directly and renews the token through your app's renew route. The long-lived session never reaches page JavaScript, and your server does not proxy realtime. | Give the browser client the public URL of iglo.base. Make sure the browser may reach it (see `--origins` in the [operations guide](operations.md#flags)). Pass the token, the record and `serverTime` from the page. |
 | Performance problems from a single Node.js process and many calls between the browser, Node.js and PocketBase | Sessions that were checked recently need no request to iglo.base: a per-process session cache (5 minutes by default) skips the check, and parallel refreshes of one session share a single request. Realtime does not pass through the app server. | Size the session cache for your traffic (see [the session cache](#the-session-cache)). Keep the number of data calls per page low. The SDK does not cache data, and the app server still runs Node.js. Cache public pages where it is safe, and never cache a user's page (see [caching and CDNs](#caching-and-cdns)). |
@@ -20,10 +89,10 @@ PocketBase's [how-to guide](https://pocketbase.io/docs/how-to-use/#why-not-js-ss
 ## The model
 
 - **A client per request.** `createServerClient` builds a client for one request, from the session cookie. Its auth store is that request's only. Nothing from one user reaches another user's request.
-- **One superuser client per process.** `createSuperuserClient` holds a superuser session in memory. It mints browser tokens (`impersonate`) and refreshes itself before it expires. It serves no user request.
+- **Optional browser mode.** `createSuperuserClient` holds a superuser session in memory. It mints browser tokens (`impersonate`) and refreshes itself before it expires. It serves no user request.
 - **The session cookie.** One cookie, `pb_auth` (or `__Host-pb_auth` on https), holds the user's token and record. It is `HttpOnly` and `SameSite=Lax`, and it lasts as long as the token does.
 - **The session cache.** One cache per process, from `createSessionCache`. A session checked within its TTL (5 minutes by default) and with at least half its lifetime left needs no request to iglo.base. The trade-off: a session that iglo.base has revoked can still show as signed in until the TTL ends. Data calls are not affected, because iglo.base rejects the revoked token on each call.
-- **The browser token.** A page gets a short token, not the session. It is minted per page at render, is not refreshable, and lasts 15 minutes by default (`browserTokenDuration`). The browser client renews it through the renew route while the page is open. Realtime uses it.
+- **Optional browser token.** A page gets a short token, not the session. It is minted per page at render, is not refreshable, and lasts 15 minutes by default (`browserTokenDuration`). The browser client renews it through the renew route while the page is open. Realtime uses it.
 
 ## Install and setup
 
@@ -45,9 +114,9 @@ The SDK reads no environment variables. The example apps use these names, and yo
 | `PB_SUPERUSER_EMAIL`, `PB_SUPERUSER_PASSWORD` | the superuser that mints browser tokens |
 | `PB_READABLE_COOKIE` | `1` selects the fallback without superuser credentials (see below) |
 
-### Create the superuser credential
+### Optional browser credentials
 
-The app server needs a superuser to mint browser tokens. Create one on the server with the [`superuser` command](operations.md#superuser):
+Only apps that opt in to minting short-lived browser tokens need a superuser. Create one on the server with the [`superuser` command](operations.md#superuser):
 
 ```sh
 ./iglo-base superuser upsert admin@example.com 'a long password'
@@ -89,7 +158,7 @@ Superusers may act only from the IP addresses in the [superuser IP list](operati
 
 ### Without superuser credentials
 
-Pass `readableCookie: true` instead of a superuser client, and the adapters answer from the session itself. This works, but it is weaker against XSS. The session cookie is then readable by page scripts, so any script on the page can read the session token for as long as the session lasts. Use it only when you cannot keep a superuser credential on the server. Without a superuser and without `readableCookie: true`, the adapters throw a `TypeError` when they are created.
+For a private backend leave both browser options unset. For direct browser access you can explicitly pass `readableCookie: true`, and the adapters answer from the session itself. This works, but it is weaker against XSS. The session cookie is then readable by page scripts, so any script on the page can read the session token for as long as the session lasts. Use it only when the exposure is acceptable. Explicit `mode: "server-only"` rejects browser credentials, readable or insecure cookie settings and `csrf: false`.
 
 ### The session cache
 
@@ -114,13 +183,14 @@ Size `maxEntries` to about the number of distinct signed-in users that one proce
 
 ### The adapter options
 
-Every framework adapter takes the same options. The app creates `sessionCache` and `superuser` once, when the process starts:
+Every framework adapter takes the same options. The app creates the session cache and any optional superuser client once at startup.
 
 | Option | Meaning |
 |---|---|
 | `url` | iglo.base's URL as the app server reaches it |
 | `sessionCache` | the cache from `createSessionCache()` (see [the session cache](#the-session-cache)) |
-| `superuser` | the superuser client (required unless `readableCookie: true`) |
+| `mode` | `server-only` by default, or `browser` when `superuser` or `readableCookie: true` is supplied |
+| `superuser` | optional browser-token issuer |
 | `origin` | your app's public origin. It sets the cookie's security and the OAuth2 callback URL. Default: the request's origin |
 | `secure` | forces the cookie's security (`Secure` and the `__Host-` prefix) |
 | `cookieName` | the session cookie's base name (default `pb_auth`) |
@@ -131,7 +201,7 @@ Every framework adapter takes the same options. The app creates `sessionCache` a
 | `routes` | paths of the adapter's routes; a route set to `false` is not mounted |
 | `lang`, `clock`, `fetch` | the usual SDK options, for tests and for a custom `fetch` |
 
-The default routes are `POST /api/pb/renew` (browser token renewal), `POST /api/pb/popup` (popup hand-off), `GET /api/pb/oauth2/start/{provider}` and `GET /api/pb/oauth2/callback`.
+In browser mode the default routes are `POST /api/pb/renew` (browser token renewal), `POST /api/pb/popup` (popup hand-off), `GET /api/pb/oauth2/start/{provider}` and `GET /api/pb/oauth2/callback`.
 
 ## OAuth2 providers
 
@@ -157,6 +227,8 @@ Each framework section below shows its own routes.
 
 ## Next.js
 
+The framework sections show optional browser access as well as server rendering. For private deployments use the [shared private settings](#private-backends) in place of each example’s superuser setup and skip browser clients and popup handoff.
+
 ### Wire the adapter
 
 Next.js 16 runs `proxy.ts` on the Node.js runtime, which the adapter needs. The Edge runtime is not supported. Create the adapter once per server process, on first use, in one module. The session cache and the superuser client belong to it, so never create them per request. The example's [`lib/auth.ts`](https://github.com/iglo-tech/iglo.base/tree/main/examples/nextjs/lib/auth.ts) is the pattern. Its `create()` ends with:
@@ -165,7 +237,7 @@ Next.js 16 runs `proxy.ts` on the Node.js runtime, which the adapter needs. The 
 return createNextAuth({
   url,
   sessionCache: createSessionCache(),
-  superuser, // from createSuperuserClient(), or undefined with readableCookie
+  superuser, // omit in server-only mode
   readableCookie,
   origin: process.env.APP_ORIGIN,
   next: (init) => NextResponse.next(init), // the SDK does not import next/server
@@ -272,7 +344,7 @@ const { browserToken } = await currentSession();
 const session = await browserToken(); // null when nobody is signed in
 // ...
 <LiveClient token={session.token} record={session.record} serverTime={session.serverTime}
-  url={process.env.PB_PUBLIC_URL ?? process.env.PB_URL ?? ""} renewUrl="/api/pb/renew" />
+  url={process.env.PB_PUBLIC_URL!} renewUrl="/api/pb/renew" />
 ```
 
 [`app/live/live-client.tsx`](https://github.com/iglo-tech/iglo.base/tree/main/examples/nextjs/app/live/live-client.tsx) is a `"use client"` component. It creates the browser client and subscribes with the SDK's usual calls. Import `@iglo.tech/iglo.base/ssr/browser` in client components, never `@iglo.tech/iglo.base/ssr`. Clean up with `pb.realtime.unsubscribe()` and `pb.dispose()`:
@@ -340,7 +412,7 @@ async function create(): Promise<SvelteKitAuth> {
 }
 ```
 
-Without superuser credentials, leave out `superuser` and pass `readableCookie: true`, as the example does with `PB_READABLE_COOKIE=1`. The session cookie is then readable by page scripts, which is weaker against XSS (see [security notes](#security-notes)).
+Leave out `superuser` for private sessions. Only set `readableCookie: true` for explicit browser fallback, as the example does with `PB_READABLE_COOKIE=1`. The session cookie is then readable by page scripts, which is weaker against XSS (see [security notes](#security-notes)).
 
 Call the adapter from `src/hooks.server.ts` ([example](https://github.com/iglo-tech/iglo.base/tree/main/examples/sveltekit/src/hooks.server.ts)). The hook runs for every request and answers the adapter's own `/api/pb/*` routes, so the app defines none of them:
 
@@ -413,7 +485,7 @@ A failed flow redirects to `redirectTo` (default `/`) with `oauth2_error=<kind>`
 
 ### Browser client and realtime
 
-`src/routes/live/+page.server.ts` returns the URL that the browser reaches iglo.base at (`PB_PUBLIC_URL`, else `PB_URL`) and `browser: await locals.pbBrowserToken()`, which is `null` when nobody is signed in ([example](https://github.com/iglo-tech/iglo.base/tree/main/examples/sveltekit/src/routes/live/+page.server.ts)). `src/routes/live/+page.svelte` starts the client in `onMount` ([example](https://github.com/iglo-tech/iglo.base/tree/main/examples/sveltekit/src/routes/live/+page.svelte)). It imports `createBrowserClient` from `@iglo.tech/iglo.base/ssr/browser`, the only iglo.base entry a `.svelte` file may import:
+`src/routes/live/+page.server.ts` returns the URL that the browser reaches iglo.base at (`PB_PUBLIC_URL`, only with a browser token) and `browser: await locals.pbBrowserToken()`, which is `null` when nobody is signed in ([example](https://github.com/iglo-tech/iglo.base/tree/main/examples/sveltekit/src/routes/live/+page.server.ts)). `src/routes/live/+page.svelte` starts the client in `onMount` ([example](https://github.com/iglo-tech/iglo.base/tree/main/examples/sveltekit/src/routes/live/+page.svelte)). It imports `createBrowserClient` from `@iglo.tech/iglo.base/ssr/browser`, the only iglo.base entry a `.svelte` file may import:
 
 ```ts
 import { createBrowserClient } from "@iglo.tech/iglo.base/ssr/browser";
@@ -447,7 +519,7 @@ The hook checks the `Origin` header before your routes run. It applies to `POST`
 
 ### Wire the adapter
 
-Nuxt runs the adapter as a Nitro server middleware. Create it once per server process, as a lazy promise (as in `examples/nextjs/lib/auth.ts`, which retries a failed creation). Set `origin` to your public origin; without it, the origin comes from `Host` and `x-forwarded-proto`. Use `readableCookie: true` only without superuser credentials.
+Nuxt runs the adapter as a Nitro server middleware. Create it once per server process, as a lazy promise (as in `examples/nextjs/lib/auth.ts`, which retries a failed creation). Set `origin` to your public origin; without it, the origin comes from `Host` and `x-forwarded-proto`. For private sessions omit the superuser client and both browser options.
 
 The URLs and credentials are Nuxt runtime config, so they are read at run time, and `NUXT_*` environment variables override the defaults. Declare them in `nuxt.config.ts`. Nuxt parses each `NUXT_*` value as JSON when it can, so `NUXT_PB_SUPERUSER_PASSWORD=1234567890` reaches the code as a number, not a string; the sample converts the values with `String()`, and do the same for any setting that may look like a number, `true` or `null`:
 
@@ -768,7 +840,7 @@ The browser token goes in a `data-` attribute, so it sits in the page's HTML for
 export const prerender = false;
 const browser = await Astro.locals.pbBrowserToken();
 // the URL the browser reaches iglo.base at, read per request (not inlined at build time)
-const url = process.env.PB_PUBLIC_URL ?? process.env.PB_URL;
+const url = process.env.PB_PUBLIC_URL;
 ---
 <div id="live" data-url={url} data-session={JSON.stringify(browser)}>waiting</div>
 
@@ -841,7 +913,7 @@ export function getAuth(): Promise<ReactRouterAuth> {
 }
 ```
 
-Each loader and action starts with `const result = await (await getAuth()).session(request);`. Set `origin` behind a proxy: it decides the cookie's `Secure` flag and the OAuth2 callback URL. Without superuser credentials, see [security notes](#security-notes).
+Each loader and action starts with `const result = await (await getAuth()).session(request);`. Set `origin` behind a proxy: it decides the cookie's `Secure` flag and the OAuth2 callback URL. For a private server, use [the simpler setup](#private-backends).
 
 ### Sign in and sign out
 
@@ -902,7 +974,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
 The adapter answers the OAuth2 start and callback itself. A link to `/api/pb/oauth2/start/<provider>?redirectTo=/notes` gets a `302` to the provider. The provider returns to `/api/pb/oauth2/callback`, built from `origin`: register that URL with the provider. The callback redirects to `redirectTo` (a same-site path, else `/`), with `oauth2_error=<kind>` added on failure.
 
-`session()` answers these routes by their path, so each path must reach a route module that calls it. In `app/routes.ts`, add four routes for the default paths: `route("api/pb/renew", "routes/api.pb.renew.ts")` and `route("api/pb/popup", "routes/api.pb.popup.ts")`, which are `POST` routes, and `route("api/pb/oauth2/start/:provider", "routes/api.pb.oauth2.start.ts")` and `route("api/pb/oauth2/callback", "routes/api.pb.oauth2.callback.ts")`, which are `GET` routes. In each module, call `session(request)` and return `result.response`. The renew and popup modules export an `action`; the start and callback modules export a `loader`, since a route with only a `loader` does not receive `POST`s.
+`session()` answers these routes by their path, so each path must reach a route module that calls it. Only enable the two POST routes in browser mode. For all four browser paths, in `app/routes.ts` add `route("api/pb/renew", "routes/api.pb.renew.ts")` and `route("api/pb/popup", "routes/api.pb.popup.ts")`, which are `POST` routes, and `route("api/pb/oauth2/start/:provider", "routes/api.pb.oauth2.start.ts")` and `route("api/pb/oauth2/callback", "routes/api.pb.oauth2.callback.ts")`, which are `GET` routes. In each module, call `session(request)` and return `result.response`. The renew and popup modules export an `action`; the start and callback modules export a `loader`, since a route with only a `loader` does not receive `POST`s.
 
 Providers that return by POST, such as Sign in with Apple, cannot use this redirect flow: the start route answers `400` (`unsupported-provider`). Use the popup flow below, and register `<PB_PUBLIC_URL>/api/oauth2-redirect` with the provider for it (see [OAuth2 providers](#oauth2-providers)).
 
@@ -970,6 +1042,8 @@ For a `POST`, `PUT`, `PATCH` or `DELETE` that carries the session cookie, the ad
 
 ## Plain Web handlers (Bun, Hono, Deno)
 
+For server-only routes see the [private Bun example](../examples/bun/server.ts). The following example also enables browser access.
+
 ### Wire the adapter
 
 There is no adapter for plain handlers, so your `fetch` handler runs the steps in this order: CSRF check, SDK routes, session resume, your pages, then headers and cookies. Create the session cache and superuser client once per process, and the server client per request.
@@ -983,15 +1057,16 @@ import {
 } from "@iglo.tech/iglo.base/ssr";
 
 const PB_URL = process.env.PB_URL!; // iglo.base as this server reaches it
-const PB_PUBLIC_URL = process.env.PB_PUBLIC_URL ?? PB_URL; // iglo.base as the browser reaches it
+const PB_PUBLIC_URL = process.env.PB_PUBLIC_URL!; // iglo.base as the browser reaches it
 const APP_ORIGIN = process.env.APP_ORIGIN!; // your public origin, no path
 const secure = new URL(APP_ORIGIN).protocol === "https:";
 const superuser = process.env.PB_SUPERUSER_EMAIL
   ? await createSuperuserClient({ url: PB_URL, email: process.env.PB_SUPERUSER_EMAIL, password: process.env.PB_SUPERUSER_PASSWORD })
   : undefined;
 const sessionCache = createSessionCache();
-// no superuser: the session cookie becomes readable by page scripts (weaker)
-const common = { url: PB_URL, sessionCache, secure, readableCookie: superuser === undefined };
+const readableCookie = process.env.PB_READABLE_COOKIE === "1";
+if (!PB_PUBLIC_URL || (!superuser && !readableCookie)) throw new Error("Browser mode requires explicit configuration");
+const common = { url: PB_URL, sessionCache, secure, readableCookie };
 const SESSION_NAMES = new Set(["pb_auth", "__Host-pb_auth"]);
 const OAUTH2_START = "/api/pb/oauth2/start/";
 function finish(response: Response, cookies: RequestCookieAdapter, userData: boolean): Response {

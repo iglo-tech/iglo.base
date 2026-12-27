@@ -46,13 +46,15 @@ export const DEFAULT_ROUTES: Readonly<AdapterRoutes> = Object.freeze({
   oauth2Callback: "/api/pb/oauth2/callback",
 });
 
-/** The options every adapter takes. The app creates `sessionCache` and `superuser` once. */
+/** The app shares one session cache and, if needed, one superuser client. */
 export interface AdapterOptions {
   /** iglo.base's URL as the app server reaches it. */
   url: string;
   /** The session cache, created by the app (`createSessionCache`) and shared by its requests. */
   sessionCache: SessionCache;
-  /** Mints browser tokens with `impersonate`. Without it, `readableCookie` must be true. */
+  /** Defaults to server-only unless a superuser or readable cookie enables browser access. */
+  mode?: "server-only" | "browser";
+  /** Mints browser tokens with `impersonate` in browser mode. */
   superuser?: SuperuserClient;
   /**
    * The app's public origin, such as `https://app.example.com`. It sets the cookie security and
@@ -80,26 +82,42 @@ export interface AdapterOptions {
 }
 
 export interface ResolvedAdapterOptions extends AdapterOptions {
+  mode: "server-only" | "browser";
   routes: AdapterRoutes;
 }
 
-/**
- * Checks the configuration once, when the app creates its adapter. Without superuser
- * credentials the adapter can only serve pages in fallback mode, so it must say so here.
- *
- * @throws {TypeError} without a superuser client and without `readableCookie: true`
- */
+/** Resolves the access mode once, before the framework mounts any routes. */
 export function resolveAdapterOptions(options: AdapterOptions): ResolvedAdapterOptions {
-  if (!options.superuser && options.readableCookie !== true) {
-    throw new TypeError("the adapter needs a superuser client, or readableCookie: true");
+  const browser = !!options.superuser || options.readableCookie === true;
+  const mode = options.mode ?? (browser ? "browser" : "server-only");
+  if (mode !== "server-only" && mode !== "browser") {
+    throw new TypeError("mode must be server-only or browser");
+  }
+  if (mode === "browser" && !browser) {
+    throw new TypeError("browser mode needs a superuser client or readableCookie: true");
+  }
+  if (mode === "server-only") {
+    if (browser || options.cookieOptions?.httpOnly === false) {
+      throw new TypeError("server-only mode requires an HttpOnly session without browser tokens");
+    }
+    if (
+      options.csrf === false ||
+      options.secure === false ||
+      options.cookieOptions?.secure === false ||
+      (options.cookieOptions?.sameSite !== undefined &&
+        options.cookieOptions.sameSite !== "lax" &&
+        options.cookieOptions.sameSite !== "strict")
+    ) {
+      throw new TypeError("server-only mode requires CSRF protection and secure SameSite cookies");
+    }
   }
   const routes: AdapterRoutes = {
-    renew: options.routes?.renew ?? DEFAULT_ROUTES.renew,
-    popup: options.routes?.popup ?? DEFAULT_ROUTES.popup,
+    renew: mode === "server-only" ? false : (options.routes?.renew ?? DEFAULT_ROUTES.renew),
+    popup: mode === "server-only" ? false : (options.routes?.popup ?? DEFAULT_ROUTES.popup),
     oauth2Start: options.routes?.oauth2Start ?? DEFAULT_ROUTES.oauth2Start,
     oauth2Callback: options.routes?.oauth2Callback ?? DEFAULT_ROUTES.oauth2Callback,
   };
-  return { ...options, routes };
+  return { ...options, mode, routes };
 }
 
 /** The cookie security this request's app uses: the option, else the app origin, else the request. */
@@ -123,7 +141,7 @@ export interface RequestSession {
   /** The server client for this request only. Never shared across requests. */
   server: ServerClient;
   /**
-   * Mints the page's browser token for the signed-in user (`null` when nobody is signed in). A token
+   * Mints the page's browser token for the signed-in user (`null` in server-only mode or when signed out). A token
    * that is minted marks the request's responses as user data (see `NoStorePolicy`).
    */
   browserToken: () => Promise<BrowserToken | null>;
@@ -134,7 +152,7 @@ export interface RequestSession {
  * is on when the request carries a session cookie (under either name, as `checkCsrf` counts them),
  * and turns on the first time the request writes a cookie or mints a browser token. Every response
  * of an active request gets `SSR_NO_CACHE_HEADERS` (docs/design/13-ssr.md, "Session cookie").
- * Anonymous requests that write nothing keep their responses cacheable.
+ * In server-only mode every mutation is private, including a login challenge without a cookie.
  */
 export interface NoStorePolicy {
   /** Whether the responses of this request carry the no-cache headers. */
@@ -160,7 +178,9 @@ export function noStorePolicy(
   onActive?: () => void,
 ): NoStorePolicy {
   const baseName = options.cookieName ?? DEFAULT_COOKIE_KEY;
-  let active = hasSessionCookieName(createRequestCookieAdapter(request).getAll(), baseName);
+  let active =
+    (options.mode === "server-only" && !["GET", "HEAD", "OPTIONS"].includes(request.method)) ||
+    hasSessionCookieName(createRequestCookieAdapter(request).getAll(), baseName);
   const policy: NoStorePolicy = {
     get active() {
       return active;
@@ -259,6 +279,7 @@ export async function resumeSession(
     cookieName: options.cookieName,
     cookieOptions: options.cookieOptions,
     readableCookie: options.readableCookie,
+    requireVerifiedSession: options.mode === "server-only",
     lang: options.lang,
     clock: options.clock,
     fetch: options.fetch,
@@ -266,6 +287,9 @@ export async function resumeSession(
   return {
     server,
     browserToken: async () => {
+      if (options.mode === "server-only") {
+        return null;
+      }
       const token = await mintBrowserToken(server, options.superuser, {
         duration: options.browserTokenDuration,
       });
@@ -355,6 +379,7 @@ export async function handleRoute(
     cookieName: options.cookieName,
     cookieOptions: options.cookieOptions,
     readableCookie: options.readableCookie,
+    requireVerifiedSession: options.mode === "server-only",
     lang: options.lang,
     clock: options.clock,
     fetch: options.fetch,

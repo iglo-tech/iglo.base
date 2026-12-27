@@ -90,8 +90,7 @@ function svelteKitOptions(options: SerializeOptions | undefined) {
 }
 
 /**
- * Creates the SvelteKit auth. Throws a `TypeError` without a superuser client and without
- * `readableCookie: true` (see `resolveAdapterOptions`).
+ * Creates the SvelteKit auth. Defaults to server-only sessions (see `resolveAdapterOptions`).
  */
 export function createSvelteKitAuth(options: AdapterOptions): SvelteKitAuth {
   const resolved: ResolvedAdapterOptions = resolveAdapterOptions(options);

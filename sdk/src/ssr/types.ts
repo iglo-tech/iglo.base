@@ -68,6 +68,8 @@ export interface CreateServerClientOptions {
    * against XSS than the default: any script on the page can read the session token.
    */
   readableCookie?: boolean;
+  /** Fail closed on a failed session check instead of resuming unverified cookie data. */
+  requireVerifiedSession?: boolean;
   lang?: string;
   clock?: () => number;
   fetch?: (url: RequestInfo | URL, config?: RequestInit) => Promise<Response>;

@@ -138,10 +138,27 @@ async function run(auth: AstroAuth, path: string, init?: Parameters<typeof makeC
 }
 
 describe("createAstroAuth", () => {
-  test("throws a TypeError without a superuser client and without readableCookie", () => {
-    expect(() => createAstroAuth({ url: API, sessionCache: createSessionCache() })).toThrow(
-      TypeError,
-    );
+  test("private sessions resume without mounting browser routes", async () => {
+    const auth = createAstroAuth({
+      url: API,
+      sessionCache: createSessionCache(),
+      clock,
+      fetch: iglo().fetch,
+    });
+    for (const path of ["/api/pb/renew", "/api/pb/popup"]) {
+      const result = await run(auth, path, {
+        method: "POST",
+        headers: { origin: APP },
+        cookies: { pb_auth: sessionCookie(authToken(T0 + 3600)) },
+      });
+      expect(await result.response.text()).toBe("app");
+      const locals = result.context.locals as {
+        pb: ServerClient;
+        pbBrowserToken: () => Promise<{ token: string } | null>;
+      };
+      expect(locals.pb.authStore.record?.id).toBe("u1");
+      expect(await locals.pbBrowserToken()).toBeNull();
+    }
   });
 
   test("accepts readableCookie without a superuser client", () => {
