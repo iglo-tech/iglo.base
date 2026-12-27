@@ -91,7 +91,7 @@ export const steps: Array<Step> = [
         { name: "link", type: "url" },
         { name: "when", type: "date" },
         { name: "tags", type: "select", values: ["a", "b", "c"], maxSelect: 1 },
-        { name: "cover", type: "file", maxSelect: 1, maxSize: 1000 },
+        { name: "cover", type: "file", protected: false, maxSelect: 1, maxSize: 1000 },
         { name: "meta", type: "json" },
         { name: "loc", type: "geoPoint" },
         { name: "created", type: "autodate", onCreate: true },
@@ -114,7 +114,7 @@ export const steps: Array<Step> = [
       authRule: "",
       fields: [
         { name: "nickname", type: "text" },
-        { name: "avatar", type: "file", maxSelect: 1, mimeTypes: ["image/png"] },
+        { name: "avatar", type: "file", protected: false, maxSelect: 1, mimeTypes: ["image/png"] },
       ],
       indexes: ["CREATE UNIQUE INDEX `idx_members_nickname` ON `members` (`nickname`)"],
     }),

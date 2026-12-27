@@ -93,7 +93,7 @@ async function runCase(c: Case): Promise<Array<string> | null> {
 
   const upstream = await startUpstream({ dataDir: upstreamDir });
   try {
-    const igloBase = await startServer([], igloBaseDir);
+    const igloBase = await startServer(["--origins=*"], igloBaseDir);
     try {
       const out: Array<string> = [];
       const startSecond = Math.floor(Date.now() / 1000) + 1;

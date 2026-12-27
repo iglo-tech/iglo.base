@@ -96,7 +96,19 @@ function picked(res: Response) {
   return out;
 }
 
-describe("CORS with the default origins (*)", () => {
+describe("CORS without an allowlist and with explicit --origins=*", () => {
+  for (const method of ["GET", "OPTIONS"]) {
+    test(method + " grants no cross-origin access by default", async () => {
+      const res = await serveTest(mux([]), {
+        method,
+        target: "/api/health",
+        headers: { Origin: "https://app.example.com", ...preflightHeaders },
+      });
+      expect(res.status).toBe(method === "GET" ? 200 : 204);
+      expect(picked(res)).toEqual({ vary: "Origin" });
+    });
+  }
+
   test("a preflight without an Origin is 204 with Vary only", async () => {
     const res = await serveTest(mux([]), { method: "OPTIONS", target: "/api/health" });
     expect(res.status).toBe(204);

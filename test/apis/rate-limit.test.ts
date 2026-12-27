@@ -12,6 +12,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 
+import { newRouter } from "@/apis/base";
 import { newServeRouter } from "@/server/serve";
 import { saveSettings } from "@/settings/settings-query";
 
@@ -35,6 +36,53 @@ afterEach(async () => {
     rmSync(root, { recursive: true, force: true });
   }
   opened = [];
+});
+
+test("fresh sign-in, email and confirmation limits are per IP and per action for one minute", async () => {
+  const root = tempDir();
+  const clock = startClock(start);
+  const app = await openFixtureApp({ clock, dataDir: join(root, "pb_data") });
+  opened.push({ app, root });
+  const mux = newRouter(app).buildMux();
+  for (const [action, count] of [
+    ["auth-with-password", 10],
+    ["auth-with-otp", 10],
+    ["auth-with-oauth2", 10],
+    ["request-password-reset", 5],
+    ["request-otp", 5],
+    ["request-verification", 5],
+    ["request-email-change", 5],
+    ["confirm-email-change", 10],
+    ["confirm-password-reset", 10],
+    ["confirm-verification", 10],
+  ] as const) {
+    const send = async (remoteAddr = "192.0.2.1:1234") =>
+      (
+        await serveTest(mux, {
+          method: "POST",
+          target: "/api/collections/users/" + action,
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+          remoteAddr,
+        })
+      ).status;
+    const rejected = await send();
+    expect([400, 401, 403], action).toContain(rejected);
+    for (let i = 1; i < count; i++) {
+      expect(await send(), action).toBe(rejected);
+    }
+    expect(await send(), action).toBe(429);
+    expect(await send("192.0.2.2:1234"), action).toBe(rejected);
+  }
+  clock.advance(60_000);
+  const after = await serveTest(mux, {
+    method: "POST",
+    target: "/api/collections/users/auth-with-password",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+    remoteAddr: "192.0.2.1:1234",
+  });
+  expect(after.status).toBe(400);
 });
 
 async function openCase(c: Case): Promise<{

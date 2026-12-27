@@ -472,3 +472,14 @@ describe("FieldsListJSON", () => {
     });
   }
 });
+
+test("an omitted file flag keeps its legacy meaning only for stored fields", () => {
+  const fields = new FieldsList();
+  const data = '[{"type":"file","name":"receipt"}]';
+  fields.scan(data);
+  expect(fields.getByName("receipt")).toMatchObject({ protected: false });
+  fields.unmarshalJSON(data);
+  expect(fields.getByName("receipt")).toMatchObject({ protected: true });
+  fields.scan(fields.value());
+  expect(fields.getByName("receipt")).toMatchObject({ protected: true });
+});

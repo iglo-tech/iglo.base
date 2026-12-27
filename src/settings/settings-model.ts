@@ -714,9 +714,16 @@ export function newDefaultSettings(): Settings {
   data.Batch = { ...data.Batch, Enabled: false, MaxRequests: 50, Timeout: 3 };
   data.RateLimits = {
     ...data.RateLimits,
-    Enabled: false, // @todo once tested enough enable by default for new installations
+    Enabled: true,
     Rules: [
-      { Label: "*:auth", Audience: "", MaxRequests: 2, Duration: 3 },
+      { Label: "*:auth", Audience: "", MaxRequests: 10, Duration: 60 },
+      { Label: "*:requestOTP", Audience: "", MaxRequests: 5, Duration: 60 },
+      { Label: "*:requestPasswordReset", Audience: "", MaxRequests: 5, Duration: 60 },
+      { Label: "*:requestVerification", Audience: "", MaxRequests: 5, Duration: 60 },
+      { Label: "*:requestEmailChange", Audience: "", MaxRequests: 5, Duration: 60 },
+      { Label: "*:confirmPasswordReset", Audience: "", MaxRequests: 10, Duration: 60 },
+      { Label: "*:confirmVerification", Audience: "", MaxRequests: 10, Duration: 60 },
+      { Label: "*:confirmEmailChange", Audience: "", MaxRequests: 10, Duration: 60 },
       { Label: "*:create", Audience: "", MaxRequests: 20, Duration: 5 },
       { Label: "/api/batch", Audience: "", MaxRequests: 3, Duration: 1 },
       { Label: "/api/", Audience: "", MaxRequests: 300, Duration: 10 },

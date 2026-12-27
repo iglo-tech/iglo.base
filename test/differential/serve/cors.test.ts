@@ -15,12 +15,12 @@ import { usersToken } from "@test/scenarios/record-crud";
 
 const timeout = 60_000;
 
-let defaults: Pair;
+let wildcard: Pair;
 let restricted: Pair;
 
 beforeAll(async () => {
-  [defaults, restricted] = await Promise.all([
-    startPair(),
+  [wildcard, restricted] = await Promise.all([
+    startPair({ args: ["--origins=*"] }),
     startPair({
       args: [
         "--origins",
@@ -31,7 +31,7 @@ beforeAll(async () => {
 }, timeout);
 
 afterAll(async () => {
-  await Promise.allSettled([defaults?.stop(), restricted?.stop()]);
+  await Promise.allSettled([wildcard?.stop(), restricted?.stop()]);
 });
 
 const preflight = (origin: string) => ({
@@ -103,7 +103,7 @@ const requests: Array<Req> = [
 ];
 
 describe.each([
-  ["--origins default", () => defaults],
+  ["--origins=*", () => wildcard],
   ["--origins set", () => restricted],
 ])("%s", (_name, pair) => {
   for (const [method, target, headers] of requests) {

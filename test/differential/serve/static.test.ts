@@ -118,8 +118,8 @@ beforeAll(async () => {
   }
 
   [fallback, noFallback] = await Promise.all([
-    startPair({ args: ["--publicDir", pub] }),
-    startPair({ args: ["--publicDir", pub, "--indexFallback=false"] }),
+    startPair({ args: ["--origins=*", "--publicDir", pub] }),
+    startPair({ args: ["--origins=*", "--publicDir", pub, "--indexFallback=false"] }),
   ]);
 }, timeout);
 

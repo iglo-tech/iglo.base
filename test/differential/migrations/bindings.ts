@@ -36,7 +36,7 @@ const seed=(app)=>{
  const c=new Collection({id:"pbc_things0000001",name:"things",type:"base",fields:[
   {id:"t1",name:"title",type:"text"},{id:"n1",name:"note",type:"text"},{id:"n2",name:"num",type:"number",min:1,max:5},{id:"j1",name:"config",type:"json"},
   {id:"r1",name:"author",type:"relation",collectionId:users.id,maxSelect:1},{id:"r2",name:"authors",type:"relation",collectionId:users.id,maxSelect:5},
-  {id:"s1",name:"tags",type:"select",values:["a","b","c"],maxSelect:3},{id:"f1",name:"pic",type:"file",maxSelect:2,maxSize:1000},{id:"g1",name:"loc",type:"geoPoint"},{id:"d1",name:"when",type:"date"},{id:"b1",name:"flag",type:"bool"}]});
+  {id:"s1",name:"tags",type:"select",values:["a","b","c"],maxSelect:3},{id:"f1",name:"pic",type:"file",protected:false,maxSelect:2,maxSize:1000},{id:"g1",name:"loc",type:"geoPoint"},{id:"d1",name:"when",type:"date"},{id:"b1",name:"flag",type:"bool"}]});
  app.save(c);
  const u=new Record(users); u.id="useruseruseruse"; u.setEmail("u@example.com"); u.setPassword("1234567890"); app.save(u);
  const r=new Record(c); r.id="thingthingthing"; r.set("title","hello"); r.set("note","n"); r.set("config",{a:42,b:"x"}); r.set("author",u.id); r.set("authors",[u.id]); r.set("num",3); app.save(r);
@@ -764,7 +764,7 @@ migrate((app)=>{
 migrate((app)=>{
  app.db().newQuery("CREATE TABLE seed(k TEXT, v)").execute();
  const users=app.findCollectionByNameOrId("users");
- const c=new Collection({name:"things",type:"base",fields:[{name:"config",type:"json"},{name:"tags",type:"select",values:["a","b"],maxSelect:2},{name:"tag1",type:"select",values:["a","b"],maxSelect:1},{name:"rels",type:"relation",collectionId:users.id,maxSelect:5},{name:"rel1",type:"relation",collectionId:users.id,maxSelect:1},{name:"fs",type:"file",maxSelect:3,maxSize:100},{name:"f1",type:"file",maxSelect:1,maxSize:100},{name:"loc",type:"geoPoint"},{name:"pw",type:"password"},{name:"when",type:"date"},{name:"num",type:"number"},{name:"flag",type:"bool"}],indexes:["CREATE INDEX idx_x ON things (config)"],listRule:"id != ''"});
+ const c=new Collection({name:"things",type:"base",fields:[{name:"config",type:"json"},{name:"tags",type:"select",values:["a","b"],maxSelect:2},{name:"tag1",type:"select",values:["a","b"],maxSelect:1},{name:"rels",type:"relation",collectionId:users.id,maxSelect:5},{name:"rel1",type:"relation",collectionId:users.id,maxSelect:1},{name:"fs",type:"file",protected:false,maxSelect:3,maxSize:100},{name:"f1",type:"file",protected:false,maxSelect:1,maxSize:100},{name:"loc",type:"geoPoint"},{name:"pw",type:"password"},{name:"when",type:"date"},{name:"num",type:"number"},{name:"flag",type:"bool"}],indexes:["CREATE INDEX idx_x ON things (config)"],listRule:"id != ''"});
  app.save(c);
  const r=new Record(c); r.set("config",{a:1}); r.set("tags",["a"]); r.set("tag1","a"); r.set("num",3); r.set("flag",true); r.set("when","2024-01-01 00:00:00.000Z"); r.set("loc",{lon:1,lat:2}); app.save(r);
  const r2=new Record(c);
@@ -810,13 +810,13 @@ migrate((app)=>{
     String.raw`
 migrate((app)=>{
  const users=app.findCollectionByNameOrId("users");
- const c=new Collection({name:"things",type:"base",fields:[{name:"config",type:"json"},{name:"tags",type:"select",values:["a","b"],maxSelect:2},{name:"rels",type:"relation",collectionId:users.id,maxSelect:5},{name:"fs",type:"file",maxSelect:3,maxSize:100},{name:"title",type:"text"}]});
+ const c=new Collection({name:"things",type:"base",fields:[{name:"config",type:"json"},{name:"tags",type:"select",values:["a","b"],maxSelect:2},{name:"rels",type:"relation",collectionId:users.id,maxSelect:5},{name:"fs",type:"file",protected:false,maxSelect:3,maxSize:100},{name:"title",type:"text"}]});
  app.save(c);
  const r=new Record(c); r.set("tags",["a"]); app.save(r);
  const f=(n)=>c.fields.getByName(n);
  // 2 null
  const shapes={dm:()=>new DynamicModel({a:7}), coll:()=>new Collection({name:"keep",type:"base"}), list:()=>new FieldsList([{name:"a",type:"text"}]), arrc:()=>arrayOf(new Collection()), arrd:()=>arrayOf(new DynamicModel({a:7})), arrs:()=>arrayOf(""), arrf:()=>arrayOf(new TextField()), nat:()=>[1], obj:()=>({a:1}), set:()=>app.settings().clone(), dt:()=>new DateTime("2024-01-01 00:00:00.000Z"), rec:()=>new Record(c),
-  text:()=>new TextField({name:"t"}),num:()=>new NumberField({name:"t"}),bool:()=>new BoolField({name:"t"}),url:()=>new URLField({name:"t"}),email:()=>new EmailField({name:"t"}),ed:()=>new EditorField({name:"t"}),pw:()=>new PasswordField({name:"t"}),date:()=>new DateField({name:"t"}),ad:()=>new AutodateField({name:"t"}),js:()=>new JSONField({name:"t"}),rel:()=>new RelationField({name:"t"}),sel:()=>new SelectField({name:"t"}),file:()=>new FileField({name:"t"}),geo:()=>new GeoPointField({name:"t"})};
+  text:()=>new TextField({name:"t"}),num:()=>new NumberField({name:"t"}),bool:()=>new BoolField({name:"t"}),url:()=>new URLField({name:"t"}),email:()=>new EmailField({name:"t"}),ed:()=>new EditorField({name:"t"}),pw:()=>new PasswordField({name:"t"}),date:()=>new DateField({name:"t"}),ad:()=>new AutodateField({name:"t"}),js:()=>new JSONField({name:"t"}),rel:()=>new RelationField({name:"t"}),sel:()=>new SelectField({name:"t"}),file:()=>new FileField({name:"t",protected:false}),geo:()=>new GeoPointField({name:"t"})};
  const sum=(d)=>{let s=JSON.stringify(d); return s.length>120? s.length: s;};
  for(const [k,mk] of Object.entries(shapes)){
   t("unm null "+k,()=>{const d=mk();const b=sum(d);unmarshal(null,d);return [b===sum(d),sum(d)]});
@@ -936,7 +936,7 @@ migrate((app)=>{
  walk("JSONField",new JSONField({name:"x"}),["name","id","system","hidden","presentable","help","maxSize","required","type","getId","setId","getName","setName","getSystem","setSystem","getHidden","setHidden","columnType","prepareValue","validateValue","validateSettings","calculateMaxBodySize"]);
  walk("RelationField",new RelationField({name:"x"}),["name","id","system","hidden","presentable","help","collectionId","cascadeDelete","minSelect","maxSelect","required","type","getId","setId","getName","setName","getSystem","setSystem","getHidden","setHidden","isMultiple","columnType","prepareValue","driverValue","validateValue","validateSettings","findSetter"]);
  walk("SelectField",new SelectField({name:"x"}),["name","id","system","hidden","presentable","help","values","maxSelect","required","type","getId","setId","getName","setName","getSystem","setSystem","getHidden","setHidden","isMultiple","columnType","prepareValue","driverValue","validateValue","validateSettings","findSetter"]);
- walk("FileField",new FileField({name:"x"}),["name","id","system","hidden","presentable","help","maxSize","maxSelect","mimeTypes","thumbs","protected","required","type","getId","setId","getName","setName","getSystem","setSystem","getHidden","setHidden","isMultiple","columnType","prepareValue","driverValue","validateSettings","validateValue","calculateMaxBodySize","findGetter","findSetter"]);
+ walk("FileField",new FileField({name:"x",protected:false}),["name","id","system","hidden","presentable","help","maxSize","maxSelect","mimeTypes","thumbs","protected","required","type","getId","setId","getName","setName","getSystem","setSystem","getHidden","setHidden","isMultiple","columnType","prepareValue","driverValue","validateSettings","validateValue","calculateMaxBodySize","findGetter","findSetter"]);
  walk("GeoPointField",new GeoPointField({name:"x"}),["name","id","system","hidden","presentable","help","required","type","getId","setId","getName","setName","getSystem","setSystem","getHidden","setHidden","columnType","prepareValue","validateValue","validateSettings"]);
   walk("DB",app.db(),["clone","db","close","begin","beginTx","wrap","transactional","transactionalContext","driverName","quoteTableName","quoteColumnName","newQuery","select","model","generatePlaceholder","quote","quoteSimpleTableName","quoteSimpleColumnName","queryBuilder","insert","upsert","update","delete","createTable","renameTable","dropTable","truncateTable","addColumn","dropColumn","renameColumn","alterColumn","addPrimaryKey","dropPrimaryKey","addForeignKey","dropForeignKey","createIndex","createUniqueIndex","dropIndex","commit","rollback"]);
  walk("SelectQuery",app.db().select("*"),["withBuildHook","preFragment","postFragment","select","andSelect","distinct","selectOption","from","where","andWhere","orWhere","join","innerJoin","leftJoin","rightJoin","orderBy","andOrderBy","groupBy","andGroupBy","having","andHaving","orHaving","union","unionAll","limit","offset","bind","andBind","build","one","model","all","rows","row","column","info"]);

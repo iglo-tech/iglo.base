@@ -272,6 +272,105 @@ describe("request logs", () => {
     );
   });
 
+  test("masks credentials before printing, storing or exporting requests", async () => {
+    const printed: Array<string> = [];
+    const h = await open({ isDev: true, logPrint: (text) => printed.push(text) });
+    const query = [
+      "token",
+      "t%6fken",
+      "TOKEN",
+      "auth",
+      "Authorization",
+      "key",
+      "Api-Key",
+      "secret",
+      "client_secret",
+      "password",
+      "passwordConfirm",
+      "code",
+      "state",
+      "access_token",
+      "refresh_token",
+      "id_token",
+      "otp",
+      "mfaId",
+      "code_verifier",
+      "X-Amz-Signature",
+      "params%5Btoken%5D",
+      "key%5B0%5D",
+      "auth%5Bvalue%5D",
+      "X-Amz-Credential",
+      "pwd",
+      "session_id",
+      "sig",
+      "bearer",
+      "bad%zz",
+    ]
+      .map((key, index) => key + "=private-value-" + String(index))
+      .join("&");
+    const nested = encodeURIComponent("https://app.test/?code=private-value-nested");
+    const target = "/api/health?page=3&" + query + "&next=" + nested + "&sort=a%20b";
+    expect(
+      (
+        await h.send("GET", target, {
+          Referer:
+            "https://guest:private-value-userinfo@app.test/?lang=en&" +
+            query +
+            "#private-value-fragment",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await h.send("GET", "/api/missing?Token=" + "private-value-long".repeat(300), {
+          Referer: "https://app.test/auth/confirm-password-reset/private-value-email",
+        })
+      ).status,
+    ).toBe(404);
+
+    h.tick();
+    await h.settle();
+    const rows = h.rows();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.message).toContain("?page=3&token=[REDACTED]&token");
+    expect(rows[0]!.message).toEndWith("next=[REDACTED]&sort=a b");
+    expect(JSON.parse(rows[0]!.data)).toMatchObject({
+      url: expect.stringContaining("&t%6fken=[REDACTED]&TOKEN=[REDACTED]"),
+      referer: expect.stringContaining("https://app.test/?lang=en&token=[REDACTED]"),
+    });
+    expect(rows[1]!.message).toBe("GET /api/missing?Token=[REDACTED]");
+    const exported = await h.send("GET", "/api/logs", asSuperuser);
+    expect(exported.status).toBe(200);
+    for (const output of [JSON.stringify(rows), printed.join(""), await exported.text()]) {
+      expect(output).toContain("token=[REDACTED]");
+      expect(output).not.toContain("private-value");
+    }
+  });
+
+  test("a real file token authorizes the download without entering activity logs", async () => {
+    const printed: Array<string> = [];
+    const h = await open({ isDev: true, logPrint: (text) => printed.push(text) });
+    const issued = await h.send("POST", "/api/files/token", asSuperuser);
+    expect(issued.status).toBe(200);
+    const { token } = (await issued.json()) as { token: string };
+    expect(token.length).toBeGreaterThan(0);
+    const id = "84nmscqy84lsi1t";
+    const record = await h.send("GET", "/api/collections/demo1/records/" + id, asSuperuser);
+    const { file_one: file } = (await record.json()) as { file_one: string };
+    const path = "/api/files/demo1/" + id + "/" + file + "?token=" + token;
+    const fileResponse = await h.send("GET", path, { Referer: "https://app.test" + path });
+    expect(fileResponse.status).toBe(200);
+    expect((await fileResponse.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    h.tick();
+    await h.settle();
+    const exported = await h.send("GET", "/api/logs", asSuperuser);
+    expect(exported.status).toBe(200);
+    for (const output of [JSON.stringify(h.rows()), printed.join(""), await exported.text()]) {
+      expect(output).toContain("?token=[REDACTED]");
+      expect(output).not.toContain(token);
+    }
+  });
+
   test("a malformed escape keeps the raw message", async () => {
     const h = await open();
     await h.send("GET", "/api/health?a=%zz");

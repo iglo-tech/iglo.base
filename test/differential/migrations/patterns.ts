@@ -39,7 +39,7 @@ migrate((app) => {
   members.fields.add(new AutodateField({ id: "auto000000seen00", name: "seen", onCreate: true, onUpdate: true }));
   members.fields.add(new JSONField({ id: "json0000000cfg00", name: "cfg" }));
   members.fields.add(new SelectField({ id: "selt0000000lvl00", name: "lvl", values: ["x", "y"], maxSelect: 1 }));
-  members.fields.add(new FileField({ id: "file0000000pic00", name: "pic", maxSelect: 1, maxSize: 1000 }));
+  members.fields.add(new FileField({ protected: false, id: "file0000000pic00", name: "pic", maxSelect: 1, maxSize: 1000 }));
   members.fields.add(new GeoPointField({ id: "geop0000000loc00", name: "loc" }));
   members.fields.add(new RelationField({ id: "rela00000post000", name: "post", collectionId: posts.id, maxSelect: 1 }));
   members.addIndex("idx_nick", true, "nick", "nick != ''");
@@ -351,7 +351,7 @@ migrate((app) => {
     new JSONField({ name: "x" }),
     new RelationField({ name: "x" }),
     new SelectField({ name: "x" }),
-    new FileField({ name: "x" }),
+    new FileField({ name: "x", protected: false }),
     new GeoPointField({ name: "x" }),
   ]) {
     console.log(f.type(), f.getName(), f.name, f.getId() === "", f.getHidden(), f.getSystem(), JSON.stringify(f));

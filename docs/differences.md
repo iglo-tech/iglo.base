@@ -20,6 +20,12 @@ In a new data directory, only superusers can read or write the records of the `u
 
 In the dashboard, unlocking a rule no longer makes it public. Type a rule, or choose **Make public**. **Duplicate** copies the fields and options of a collection, but not its rules, except the auth rule of an auth collection.
 
+## Files, browser access, limits and logs
+
+New and duplicated file fields start protected. Their view rule determines who can download them. Mark an intentionally public field with `protected: false`. Fresh installations enable rate limits, with separate allowances for sign-in and email actions. Existing stored fields, rules and settings carry over.
+
+The server requires an explicit `--origins` for cross-origin browser clients, even on an existing directory. New activity logs redact credential parameters in request URLs and referers. See [private service defaults](operations.md#private-service-defaults) and the [upgrade checklist](operations.md#upgrade).
+
 ## What is not there
 
 | In PocketBase | In iglo.base | What to use instead |

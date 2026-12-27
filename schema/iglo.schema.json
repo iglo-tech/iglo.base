@@ -881,7 +881,7 @@
         },
         "protected": {
           "type": "boolean",
-          "description": "When true, a file token is needed to access the file. Files are public by default."
+          "description": "Defaults to true. The record view rule applies to downloads, using a file token for authenticated access. Set false for public files."
         },
         "required": {
           "type": "boolean",

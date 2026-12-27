@@ -44,6 +44,14 @@ describe("writing a schema file", () => {
     expect(format(read(text))).toBe(text);
   });
 
+  test("new file fields default to protected and a public opt-out survives a round trip", () => {
+    const fields = { document: { type: "file" }, logo: { type: "file", protected: false } };
+    const schema = read(canonical({ collections: { uploads: { type: "base", fields } } }));
+    const written = format(schema);
+    expect(JSON.parse(written).collections.uploads.fields).toEqual(fields);
+    expect(read(written)).toEqual(schema);
+  });
+
   test("reads back as the description it was written from", () => {
     const text = canonical({
       $schema: url,

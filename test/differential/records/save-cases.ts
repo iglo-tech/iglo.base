@@ -79,8 +79,8 @@ export const collections: Array<CollectionCase> = [
         { name: "kinds", type: "select", values: ["a", "b", "c", "d"], maxSelect: 3 },
         { name: "meta", type: "json" },
         { name: "spot", type: "geoPoint" },
-        { name: "doc", type: "file", maxSelect: 1 },
-        { name: "docs", type: "file", maxSelect: 5 },
+        { name: "doc", type: "file", protected: false, maxSelect: 1 },
+        { name: "docs", type: "file", protected: false, maxSelect: 5 },
         { name: "secret", type: "password", hidden: true },
         {
           name: "owner",

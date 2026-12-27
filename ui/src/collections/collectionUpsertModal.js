@@ -243,6 +243,9 @@ function collectionUpsertModal(rawCollection, modalSettings) {
         // (in case the field relies on the id to dinstinguish new vs old)
         clone.fields?.forEach((field) => {
             delete field.id;
+            if (field.type === "file") {
+                field.protected = true;
+            }
         });
 
         // updated indexes ids

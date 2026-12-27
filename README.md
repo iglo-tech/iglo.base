@@ -1,8 +1,8 @@
 # <img src="ui/public/images/logo.svg" width="36" height="36" align="center" alt=""> iglo.base
 
-**A self-hosted backend in one file: database, auth, file storage, realtime and an admin dashboard. Built on Bun and SQLite, and a drop-in replacement for [PocketBase](https://pocketbase.io) v0.42.3.**
+**A self-hosted backend in one file: database, auth, file storage, realtime and an admin dashboard. Built on Bun and SQLite, compatible with the data format of [PocketBase](https://pocketbase.io) v0.42.3.**
 
-Existing PocketBase SDKs and `pb_data` work with iglo.base. Before upgrading OAuth2, review [server-managed sign-in and the new defaults for client signup fields and unverified accounts](docs/oauth2.md). If you change your mind, PocketBase opens the same data again.
+Existing PocketBase SDKs and `pb_data` work with iglo.base. The [private backend guide](docs/backend-first.md) covers deployment and common application patterns. Before moving to v2, review [app-owned auth links, CORS and the new defaults](docs/operations.md#upgrade). Before upgrading OAuth2, review [server-managed sign-in and the new defaults for client signup fields and unverified accounts](docs/oauth2.md). If you change your mind, PocketBase opens the same data again.
 
 [Download](https://github.com/iglo-tech/iglo.base/releases/latest) · [Docker image](#docker) · [Operations guide](docs/operations.md) · [Move from PocketBase](docs/cutover.md) · [Differences](docs/differences.md) · [Why iglo.base?](docs/why-iglo-base.md)
 
@@ -44,7 +44,7 @@ Only Linux is supported; on other systems, run from source with Bun. Check the a
 ### Docker
 
 ```sh
-docker run -d --name iglo -p 8090:8090 -v iglo-data:/pb_data ghcr.io/iglo-tech/iglo.base:1.3.2
+docker run -d --name iglo -p 127.0.0.1:8090:8090 -v iglo-data:/pb_data ghcr.io/iglo-tech/iglo.base:2.0.0
 docker exec iglo /iglo-base superuser upsert admin@example.com 'a long password'
 ```
 

@@ -148,7 +148,7 @@ export const sessions: Array<Session> = [
           { name: "title", type: "text", required: true, max: 200 },
           { name: "views", type: "number", onlyInt: true, min: 0 },
           { name: "tags", type: "select", values: ["a", "b", "c"], maxSelect: 2 },
-          { name: "cover", type: "file", maxSelect: 1, maxSize: 1000 },
+          { name: "cover", type: "file", protected: false, maxSelect: 1, maxSize: 1000 },
           { name: "author", type: "relation", collectionId: "_pb_users_auth_", maxSelect: 1 },
           { name: "meta", type: "json", maxSize: 100 },
           { name: "created", type: "autodate", onCreate: true },

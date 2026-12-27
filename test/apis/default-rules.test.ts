@@ -127,6 +127,79 @@ test("guests and users reach no record of a fresh users collection, but can sign
   expect((await call("POST", "/api/collections/users/auth-refresh", {}, token)).status).toBe(200);
 });
 
+test("auth collection registration requires an explicit create rule", async () => {
+  const name = "invitations";
+  const created = await call("POST", "/api/collections", { type: "auth", name }, superuser);
+  expect(created.status).toBe(200);
+  expect(created.body.createRule).toBeNull();
+  const path = "/api/collections/" + name;
+  const signup = { email: "opt-in@example.com", password, passwordConfirm: password };
+  expect((await call("POST", path + "/records", signup)).status).toBe(403);
+  expect((await call("PATCH", path, { createRule: "" }, superuser)).status).toBe(200);
+  expect((await call("POST", path + "/records", signup)).status).toBe(200);
+});
+
+test("only explicit origins grant browser access", async () => {
+  const origin = "https://app.example.com";
+  for (const method of ["GET", "OPTIONS"]) {
+    const response = await fetch(server.url + "/api/health", {
+      method,
+      headers: { Origin: origin, "Access-Control-Request-Method": "GET" },
+    });
+    expect(response.status).toBe(method === "GET" ? 200 : 204);
+    expect(response.headers.has("Access-Control-Allow-Origin")).toBe(false);
+  }
+});
+
+test("a new file obeys the view rule, with an explicit public opt-out", async () => {
+  const users = await call("GET", "/api/collections/users", undefined, superuser);
+  expect(users.body.fields).toContainEqual(
+    expect.objectContaining({ name: "avatar", protected: true }),
+  );
+  const files = await call(
+    "POST",
+    "/api/collections",
+    {
+      name: "attachments",
+      type: "base",
+      viewRule: "@request.auth.id != ''",
+      fields: [
+        { name: "privateFile", type: "file" },
+        { name: "unspecified", type: "file", protected: null },
+        { name: "publicFile", type: "file", protected: false },
+      ],
+    },
+    superuser,
+  );
+  expect(files.status).toBe(200);
+  expect(files.body.fields).toContainEqual(
+    expect.objectContaining({ name: "unspecified", protected: true }),
+  );
+  const form = new FormData();
+  form.set("privateFile", new File(["private"], "private.txt"));
+  form.set("publicFile", new File(["public"], "public.txt"));
+  const uploaded = await fetch(server.url + "/api/collections/attachments/records", {
+    method: "POST",
+    headers: { Authorization: superuser },
+    body: form,
+  });
+  expect(uploaded.status).toBe(200);
+  const record = (await uploaded.json()) as { id: string; privateFile: string; publicFile: string };
+  const path = server.url + "/api/files/attachments/" + record.id + "/";
+  const url = path + record.privateFile;
+  expect((await fetch(url)).status).toBe(404);
+  expect(await (await fetch(path + record.publicFile)).text()).toBe("public");
+  const user = await createUser("reader@example.com");
+  expect((await fetch(url, { headers: { Authorization: user.token } })).status).toBe(404);
+  const issued = await call("POST", "/api/files/token", {}, user.token);
+  expect(issued.status).toBe(200);
+  const range = await fetch(url + "?token=" + String(issued.body.token), {
+    headers: { Range: "bytes=0-2" },
+  });
+  expect(range.status).toBe(206);
+  expect(await range.text()).toBe("pri");
+});
+
 test("opening an existing data directory keeps its rules", async () => {
   const existing = tempDir();
   copyDataDir(fixtureDir, existing);
@@ -140,6 +213,11 @@ test("opening an existing data directory keeps its rules", async () => {
       other.url,
     );
     expect(body).toMatchObject({ createRule: "", updateRule: "id = @request.auth.id" });
+    expect(body.fields).toContainEqual(
+      expect.objectContaining({ name: "avatar", protected: false }),
+    );
+    const settings = await call("GET", "/api/settings", undefined, superuserToken, other.url);
+    expect(settings.body.rateLimits).toMatchObject({ enabled: false });
   } finally {
     await other.stop();
     rmSync(existing, { recursive: true, force: true });

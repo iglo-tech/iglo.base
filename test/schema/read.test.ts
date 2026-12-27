@@ -411,7 +411,10 @@ describe("a block means the same schema under any collection name", () => {
       manage: null,
     });
     // a plain file field has no limit; the fresh install's avatar limit is not a default
-    expect(users.fields.find((field) => field.name === "avatar")?.options.maxSelect).toBe(0);
+    expect(users.fields.find((field) => field.name === "avatar")?.options).toMatchObject({
+      maxSelect: 0,
+      protected: true,
+    });
     expect(users.indexes).toEqual([]);
   });
 });

@@ -57,7 +57,7 @@ const fullAuthOptions = `
 const authUserFields = `[
   {"name":"username","type":"text","min":3,"max":150,"required":true,"pattern":"^[\\\\w.]+$","autogeneratePattern":"user[0-9]{6}"},
   {"name":"name","type":"text","max":200},
-  {"name":"avatar","type":"file","maxSelect":1,"maxSize":5242880,"mimeTypes":["image/jpeg"],"thumbs":["70x70"]}
+  {"name":"avatar","type":"file","protected":false,"maxSelect":1,"maxSize":5242880,"mimeTypes":["image/jpeg"],"thumbs":["70x70"]}
 ]`;
 
 export interface CollectionCase {
@@ -121,8 +121,8 @@ export const collectionCases: Array<CollectionCase> = [
   {
     name: "base_files",
     body: `{"name":"base_files","type":"base","fields":[
-      {"name":"f1","type":"file"},
-      {"name":"f2","type":"file","maxSelect":99,"maxSize":9007199254740991,"mimeTypes":[],"thumbs":["0x10","10x20f","30x40b"]}]}`,
+      {"name":"f1","type":"file","protected":false},
+      {"name":"f2","type":"file","protected":false,"maxSelect":99,"maxSize":9007199254740991,"mimeTypes":[],"thumbs":["0x10","10x20f","30x40b"]}]}`,
   },
   {
     name: "base_explicit_id",

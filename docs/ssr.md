@@ -114,6 +114,8 @@ The SDK reads no environment variables. The example apps use these names, and yo
 | `PB_SUPERUSER_EMAIL`, `PB_SUPERUSER_PASSWORD` | the superuser that mints browser tokens |
 | `PB_READABLE_COOKIE` | `1` selects the fallback without superuser credentials (see below) |
 
+If a browser contacts iglo.base on a different origin, include the app's public origin in the server's [`--origins` allowlist](operations.md#private-service-defaults). The server-only adapter needs no CORS grant.
+
 ### Optional browser credentials
 
 Only apps that opt in to minting short-lived browser tokens need a superuser. Create one on the server with the [`superuser` command](operations.md#superuser):

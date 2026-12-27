@@ -17,6 +17,10 @@ window.app.components.addCollectionFieldButton = function(collection) {
             __focus: true, // see fieldSettings
         };
 
+        if (fieldType === "file") {
+            field.protected = true;
+        }
+
         collection.fields = collection.fields || [];
 
         // if the collection has created/updated last fields,

@@ -4,6 +4,18 @@ How to install, run, back up and upgrade iglo.base. For what is different from P
 
 iglo.base is one executable. It serves the API, the admin dashboard (`/_/`) and your static files, and keeps all data in one directory.
 
+## Private service defaults
+
+New installations keep the initial `users` collection and every new auth collection closed to public registration. Only superusers can create accounts with `createRule: null`. Use a restrictive rule for controlled sign-up or set `createRule: ""` only for intentional public registration. Signing in to an existing account is separate from permission to create records.
+
+New file fields, including `users.avatar`, start with `protected: true`. Downloads then evaluate the collection's view rule, using a short-lived file token to identify the caller. A view rule that permits guests still permits anonymous downloads. Set `protected: false` only for deliberately public files. Omitting the flag or submitting JSON null through the collection API keeps protection enabled on new fields.
+
+Fresh settings enable rate limits by client IP. Each auth action has a separate allowance per collection. Password, OAuth2 and OTP sign-ins and each of the three confirmation actions allow 10 requests per 60 seconds. OTP, password reset, verification and email change requests each allow 5 per 60 seconds. Record creation allows 20 per 5 seconds, batch 3 per second and the general API limit is 300 per 10 seconds. Authenticated superusers and explicitly excluded addresses bypass these checks. Review **Settings → Rate limits** and [proxy headers](#proxy-settings) for shared egress addresses.
+
+Cross-origin browser access is disabled unless you pass `--origins`, including on upgrades. Leave it unset for same-origin pages and server-to-server traffic. Use `--origins=https://app.example.com,https://admin.example.com` for direct access from those origins. Explicit `--origins='*'` allows every origin. CORS controls browser response access. It cannot replace network isolation, authentication, API rules or CSRF checks.
+
+See [private backend recipes](backend-first.md) for attachment streaming, durable jobs, tenant rules and a production checklist.
+
 ## Install
 
 ### From a release archive
@@ -40,11 +52,11 @@ iglo.base is one executable. It serves the API, the admin dashboard (`/_/`) and 
 ### With Docker
 
 ```sh
-docker run -d --name iglo --restart unless-stopped -p 8090:8090 \
-  -v iglo-data:/pb_data ghcr.io/iglo-tech/iglo.base:1.3.2
+docker run -d --name iglo --restart unless-stopped -p 127.0.0.1:8090:8090 \
+  -v iglo-data:/pb_data ghcr.io/iglo-tech/iglo.base:2.0.0
 ```
 
-The image holds only the release executable. It is multi-arch (linux/amd64 and linux/arm64) from 1.1.0; 1.0.0 has no arm64 variant. Use a version tag (`:1.3.1`) in production instead of `:latest`, so a restart never changes the version. See [Docker container](#docker-container) below for volumes and permissions.
+The image holds only the release executable. It is multi-arch (linux/amd64 and linux/arm64) from 1.1.0; 1.0.0 has no arm64 variant. Use a version tag (`:2.0.0`) in production instead of `:latest`, so a restart never changes the version. See [Docker container](#docker-container) below for volumes and permissions.
 
 ### Create the first superuser
 
@@ -91,7 +103,7 @@ Flags of `serve`:
 | Flag | Default | Meaning |
 |---|---|---|
 | `--http <addr>` | `127.0.0.1:8090` | TCP address for the HTTP server, as `host:port`. |
-| `--origins <list>` | `*` | Allowed CORS origins, comma separated (`--origins https://a.example,https://b.example`). |
+| `--origins <list>` | none | Comma-separated CORS allowlist for browsers (`--origins=https://a.example,https://b.example`). |
 | `--https <addr>` | none | Not supported. The server refuses to start (see [Differences](differences.md)). |
 | `--schema <file>` | none | The schema file (`iglo.schema.json`) to apply before the server starts. See [Schema as code](schema.md#applying-the-file-at-startup). |
 | `--schemaMigrationsDir <dir>` | `migrations/` next to the schema file | With `--schema`: the directory of the TypeScript migrations, `<digits>_<name>.ts`, run once each in name order. See [Schema as code](schema.md#migrations). |
@@ -236,10 +248,10 @@ docker run -d --name iglo --restart unless-stopped \
   -v iglo-data:/pb_data \
   -v iglo-migrations:/pb_migrations \
   -v /srv/site:/pb_public:ro \
-  ghcr.io/iglo-tech/iglo.base:1.3.2
+  ghcr.io/iglo-tech/iglo.base:2.0.0
 ```
 
-- The executable is `/iglo-base` and the working directory is `/`, so the defaults are the mounts above: `/pb_data`, `/pb_migrations` (declared as volumes) and `/pb_public` (mount it if you serve static files). The default command is `serve --http 0.0.0.0:8090`. If you pass your own command, keep `serve` and add the flags after the image name: `... ghcr.io/iglo-tech/iglo.base:1.3.2 serve --http 0.0.0.0:8090 --origins https://app.example.com`.
+- The executable is `/iglo-base` and the working directory is `/`, so the defaults are the mounts above: `/pb_data`, `/pb_migrations` (declared as volumes) and `/pb_public` (mount it if you serve static files). The default command is `serve --http 0.0.0.0:8090`. If you pass your own command, keep `serve` and add the flags after the image name: `... ghcr.io/iglo-tech/iglo.base:2.0.0 serve --http 0.0.0.0:8090 --origins https://app.example.com`.
 - `-p 127.0.0.1:8090:8090` keeps the port off the public network when a reverse proxy runs on the same host. Without the `127.0.0.1:` prefix Docker publishes the port on all interfaces.
 - `--restart unless-stopped` starts the container after a crash or a reboot.
 - The process runs as uid and gid 65532. A new named volume gets that owner. For a bind mount, hand the directory over first: `sudo chown -R 65532:65532 /srv/iglo/pb_data`. With rootless Docker or Podman, see the [image notes](releasing.md#image).
@@ -248,7 +260,7 @@ docker run -d --name iglo --restart unless-stopped \
 
   ```sh
   docker exec iglo /iglo-base superuser upsert admin@example.com 'a long password'
-  docker run --rm -v iglo-data:/pb_data ghcr.io/iglo-tech/iglo.base:1.3.2 superuser upsert admin@example.com 'a long password'
+  docker run --rm -v iglo-data:/pb_data ghcr.io/iglo-tech/iglo.base:2.0.0 superuser upsert admin@example.com 'a long password'
   ```
 
 ## Reverse proxy with TLS
@@ -271,7 +283,9 @@ Set **Settings → Application → Application URL** (`meta.appURL`) to the trus
 | `/auth/confirm-password-reset/{TOKEN}` | `confirm-password-reset` | `token`, `password`, `passwordConfirm` |
 | `/auth/confirm-email-change/{TOKEN}` | `confirm-email-change` | `token`, current `password` |
 
-Choose the collection on the server. For multiple collections give each its own template path. Ask for confirmation before submitting so mail scanners cannot consume links. Keep tokens out of proxy logs, analytics and referrers. Use `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. OTP and login alerts require no pages.
+Choose the collection on the server. For multiple collections give each its own template path. Ask for confirmation before submitting so mail scanners cannot consume links. OTP and login alerts require no pages.
+
+Keep tokens out of proxy logs, analytics and referrers. Use `Cache-Control: no-store`. For confirmation forms that check `Origin` on POST, use `Referrer-Policy: strict-origin` as in the [Bun example](../examples/bun/server.ts). This keeps the token path out of `Referer` and preserves the origin for the CSRF check. With `no-referrer`, browsers can send `Origin: null` and the guard will reject the form.
 
 Existing templates stay on disk. At send time iglo.base maps the legacy `/_/#/auth/` segment to `/auth/`. Update any hard-coded hostnames and replace outstanding links by requesting fresh emails after cutover. The dashboard can still request a superuser reset. Set a separate `_superusers` reset template with an operator-only app URL that submits to `/api/collections/_superusers/confirm-password-reset`, or recover with `iglo-base superuser upsert`. The shared default URL must be trusted with reset tokens.
 
@@ -397,6 +411,10 @@ To restore, stop the server, put the copy back as the data directory and start t
 
 ## Upgrade
 
+Before switching to v2, configure the [application-owned auth routes](#application-owned-auth) and set the consumer app URL. Replace links to the old dashboard pages and reissue pending links as needed. Review any direct cross-origin browser integrations and supply an explicit allowlist.
+
+Opening an existing directory preserves stored API rules, file flags and rate-limit settings. Audit those separately against the [new defaults](#private-service-defaults). Newly applied schema files and migrations now treat an omitted file protection flag as true. Run `schema plan` and set `protected: false` explicitly wherever public downloads should continue.
+
 Releases keep the data format, and the server applies its own migrations at start. Before an upgrade, make a backup (see above).
 
 - **Executable:** stop the service, replace the file with the new `iglo-base` from the release (check the checksum), start the service. With the unit above:
@@ -421,6 +439,10 @@ There is no `update` command. A version number is not a promise of a release sch
 **Way back to PocketBase:** `pb_data` stays in PocketBase v0.42.3's format (the same as v0.41.0 and v0.40.x). To switch back, stop iglo.base and start PocketBase v0.42.3 on the same directory. The steps are in the [cutover runbook](cutover.md#rollback). For the way from PocketBase to iglo.base, see the same page.
 
 ## Logs and health
+
+The activity logger masks credential parameters such as `token`, `auth`, `password`, `key`, `secret`, `code`, `state`, `access_token` and `refresh_token` in the request URL and Referer before printing or storing a new entry. Nested query values and some compound filters can also be masked in logs. The API still receives the original input. Managed OAuth2 callbacks omit the query and Referer entirely.
+
+Old log rows and copies already exported keep their contents. Review retention and permissions, avoid secrets in paths or arbitrary parameters and configure separate redaction at every proxy and application log.
 
 - **Console:** the server prints the startup banner and errors and warnings that need attention. Under systemd read it with `journalctl -u iglo-base`, under Docker with `docker logs iglo`. With `--dev` it prints every request and SQL statement too.
 - **Request logs** are stored in `auxiliary.db` and shown in the dashboard under **Logs**, and in the API at `/api/logs` for superusers. A new instance keeps them for 5 days and stores client IPs. Change that in **Settings → Application** (`logs` in the settings API).

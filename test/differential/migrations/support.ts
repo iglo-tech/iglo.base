@@ -2,7 +2,6 @@
 // normalizes what differs by nature. Not part of `bun test`: run
 // `bun run test:reference`.
 
-import { Database } from "bun:sqlite";
 import {
   existsSync,
   mkdirSync,
@@ -50,9 +49,8 @@ export interface RunResult {
   stderr: string;
 }
 
-// A fresh `users` is superuser-only in iglo.base (D48, checked by
-// fresh-install.test.ts). Give both sites the same initial rules and mail
-// templates so the snapshots still expose differences introduced by migrations.
+// Run both migration inputs against upstream's initial records, fields and
+// settings. The deliberate fresh-install differences have their own suite.
 async function withUpstreamDefaults(site: Site): Promise<void> {
   if (site.kind === "upstream" || existsSync(site.dataDir)) {
     return;
@@ -60,27 +58,19 @@ async function withUpstreamDefaults(site: Site): Promise<void> {
   // without the site's own migrations
   const empty = mkdtempSync(join(tmpdir(), "iglo-base-migrations-fresh-"));
   const args = ["migrate", "up", "--dir", site.dataDir, "--migrationsDir", empty];
-  const created = Bun.spawn([await binaryOf(site.kind), ...args], {
-    cwd: empty,
-    stdin: "ignore",
-    stdout: "ignore",
-    stderr: "pipe",
-  });
-  if ((await created.exited) !== 0) {
-    throw new Error(`fresh pb_data failed: ${await new Response(created.stderr).text()}`);
-  }
-  rmSync(empty, { recursive: true });
-  const db = new Database(join(site.dataDir, "data.db"));
   try {
-    db.query(
-      "UPDATE _collections SET options=replace(options, '{APP_URL}/auth/', '{APP_URL}/_/#/auth/') WHERE type='auth'",
-    ).run();
-    const owner = "id = @request.auth.id";
-    db.query(
-      "UPDATE _collections SET listRule=?, viewRule=?, createRule='', updateRule=?, deleteRule=? WHERE name='users'",
-    ).run(owner, owner, owner, owner);
+    const created = Bun.spawn([await binaryOf("upstream"), ...args], {
+      cwd: empty,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    const [exit, error] = await Promise.all([created.exited, new Response(created.stderr).text()]);
+    if (exit !== 0) {
+      throw new Error(`fresh pb_data failed: ${error}`);
+    }
   } finally {
-    db.close();
+    rmSync(empty, { recursive: true, force: true });
   }
 }
 

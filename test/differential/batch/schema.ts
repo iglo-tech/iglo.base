@@ -97,8 +97,8 @@ function collections(parentsId: string, parentsListView: string): Array<Collecti
       ...publicRules,
       fields: [
         { name: "title", type: "text" },
-        { name: "doc", type: "file", maxSelect: 1, maxSize: 1000 },
-        { name: "files", type: "file", maxSelect: 9, maxSize: 1000 },
+        { name: "doc", type: "file", protected: false, maxSelect: 1, maxSize: 1000 },
+        { name: "files", type: "file", protected: false, maxSelect: 9, maxSize: 1000 },
       ],
     },
     {

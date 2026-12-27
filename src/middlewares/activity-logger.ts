@@ -104,6 +104,62 @@ type RequestLogAttrs = {
   remoteIP?: string;
 };
 
+// Sanitize before truncation, percent-decoding the message or enqueueing
+// anything for the dev printer, the database and the logs API.
+const redacted = "[REDACTED]";
+const sensitiveName =
+  /token|secret|password|passwd|passphrase|authorization|signature|credential|(?:auth|key|keyid|code|state|session|sessionid|jwt|ticket|otp|otpid|mfaid|verifier|pass|pwd|sig|bearer|cookie|samlresponse)$/;
+const confirmation = /\/auth\/confirm-(?:verification|password-reset|email-change)\//i;
+
+function redactParameter(pair: string): string {
+  const eq = pair.indexOf("=");
+  const key = eq < 0 ? pair : pair.slice(0, eq);
+  const decoded = unescapeBytes(key);
+  if (decoded === undefined || decoded.includes("=")) {
+    return redacted;
+  }
+  if (eq < 0) {
+    return pair;
+  }
+
+  // Keep the original encoding and order of ordinary query parameters.
+  // Never pass a nested URL's query or an email action link through as data.
+  const name = decoded.toLowerCase();
+  const sensitive = name
+    .split(/[.[\]]/)
+    .some((part) => sensitiveName.test(part.replaceAll(/[^a-z0-9]/g, "")));
+  if (!sensitive) {
+    const value = pair.slice(eq + 1);
+    const plain = unescapeBytes(value) ?? value;
+    if (!confirmation.test(plain) && !(plain.includes("=") && /[?&#;]/.test(plain))) {
+      return pair;
+    }
+  }
+  return key + "=" + redacted;
+}
+
+function logURL(url: string): string {
+  const hash = url.indexOf("#");
+  if (hash >= 0) {
+    url = url.slice(0, hash);
+  }
+  const q = url.indexOf("?");
+  const path = q < 0 ? url : url.slice(0, q);
+  if (confirmation.test(unescapeBytes(path) ?? path)) {
+    return redacted;
+  }
+  const safe = path.replace(/^((?:[a-z][a-z0-9+.-]*:)?\/\/)[^/]*@/i, "$1");
+  if (q < 0) {
+    return safe;
+  }
+  const query = url
+    .slice(q + 1)
+    .split("&")
+    .map(redactParameter)
+    .join("&");
+  return safe + "?" + query;
+}
+
 function logRequest(event: RequestEvent, result: HandlerResult): void {
   const err = result ?? undefined;
 
@@ -129,9 +185,11 @@ function logRequest(event: RequestEvent, result: HandlerResult): void {
     request.pattern === "GET /api/collections/{collection}/oauth2/callback" ||
     /^\/api\/collections\/[^/]+\/oauth2\/callback\/?$/.test(request.path);
   const requestUri = cutStr(
-    callback || request.rawQuery === ""
-      ? request.escapedPath
-      : `${request.escapedPath}?${request.rawQuery}`,
+    logURL(
+      callback || request.rawQuery === ""
+        ? request.escapedPath
+        : `${request.escapedPath}?${request.rawQuery}`,
+    ),
     3000,
   );
 
@@ -139,7 +197,7 @@ function logRequest(event: RequestEvent, result: HandlerResult): void {
     type: "request",
     url: requestUri,
     method,
-    referer: callback ? "" : cutStr(request.headers.get("Referer") ?? "", 2000),
+    referer: callback ? "" : cutStr(logURL(request.headers.get("Referer") ?? ""), 2000),
     userAgent: cutStr(request.headers.get("User-Agent") ?? "", 2000),
   };
 

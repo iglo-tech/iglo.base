@@ -139,6 +139,10 @@ function modelField(text: string): Field {
     throw new Error(`unknown field type ${type}`);
   }
   const field = factory();
+  // This suite reconstructs the upstream model, including its public default.
+  if (isInstance(FileField, field)) {
+    field.protected = false;
+  }
   field.unmarshalJSON(text);
   return field;
 }
