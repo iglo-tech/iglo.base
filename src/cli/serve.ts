@@ -43,8 +43,7 @@ export const serveFlags: Array<FlagSpec> = [
   {
     name: "origins",
     kind: "stringSlice",
-    usage: "CORS allowed domain origins list",
-    defaultText: "[*]",
+    usage: "CORS allowed domain origins list (disabled by default)",
   },
   {
     name: "http",
@@ -146,7 +145,7 @@ export async function runServeCommand(
 ): Promise<void> {
   let httpAddr = (values.get("http") as string | undefined) ?? "";
   const httpsAddr = (values.get("https") as string | undefined) ?? "";
-  const allowedOrigins = (values.get("origins") as Array<string> | undefined) ?? ["*"];
+  const allowedOrigins = (values.get("origins") as Array<string> | undefined) ?? [];
 
   // no TLS in the app (D30): refuse before pb_data is opened or created
   if (domains.length > 0 || httpsAddr !== "") {
@@ -284,7 +283,7 @@ export async function runServeCommand(
           httpAddr,
           httpsAddr,
           certificateDomains: domains,
-          allowedOrigins: allowedOrigins.length > 0 ? allowedOrigins : ["*"],
+          allowedOrigins,
           publicDir: app.publicDir,
           indexFallback: app.indexFallback,
           showStartBanner: true,

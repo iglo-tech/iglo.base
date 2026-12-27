@@ -40,3 +40,7 @@ This directory is upstream PocketBase v0.42.3's `ui/` (commit `c5003ce63deee71cc
 ## Application-owned auth
 
 18. **`src/router.js`, `src/auth/`** remove the blank route helper, three email confirmation pages and two OAuth2 popup result pages. Keep installer, superuser login and reset request.
+
+## File defaults
+
+19. **`src/collections/addCollectionFieldButton.js`, `src/base/fieldSettings.js`, `src/collections/collectionUpsertModal.js`** enable Protected on a new file, a copied field and the file fields of a duplicated collection. Editing a stored public field preserves its setting.

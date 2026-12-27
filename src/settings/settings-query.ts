@@ -98,6 +98,10 @@ export async function reloadSettings(app: App): Promise<void> {
     return;
   }
 
+  // A legacy row can omit enabled. Only a fresh install opts in on its own.
+  if (app.settings.isNew()) {
+    app.settings.RateLimits.Enabled = false;
+  }
   await loadParam(app.settings, app, param.value);
 
   settingsReloaded(app);

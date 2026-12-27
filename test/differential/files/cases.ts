@@ -70,7 +70,7 @@ export const collections: Array<JsonObject> = [
     type: "base",
     fields: [
       { name: "title", type: "text" },
-      { name: "doc", type: "file", maxSelect: 1, maxSize: 1000 },
+      { name: "doc", type: "file", protected: false, maxSelect: 1, maxSize: 1000 },
     ],
   },
   {
@@ -78,8 +78,8 @@ export const collections: Array<JsonObject> = [
     type: "base",
     fields: [
       { name: "title", type: "text" },
-      { name: "docs", type: "file", maxSelect: 3, maxSize: 100_000 },
-      { name: "img", type: "file", maxSelect: 1, mimeTypes: ["image/png"] },
+      { name: "docs", type: "file", protected: false, maxSelect: 3, maxSize: 100_000 },
+      { name: "img", type: "file", protected: false, maxSelect: 1, mimeTypes: ["image/png"] },
       { name: "prot", type: "file", maxSelect: 2, protected: true },
     ],
     indexes: ["CREATE UNIQUE INDEX idx_fmulti_title ON fmulti (title) WHERE title != ''"],
@@ -87,14 +87,21 @@ export const collections: Array<JsonObject> = [
   {
     name: "freq",
     type: "base",
-    fields: [{ name: "doc", type: "file", maxSelect: 1, required: true }],
+    fields: [{ name: "doc", type: "file", protected: false, maxSelect: 1, required: true }],
   },
   {
     name: "fmime",
     type: "base",
     fields: [
-      { name: "song", type: "file", maxSelect: 1, maxSize: 1 << 24, mimeTypes: ["audio/mpeg"] },
-      { name: "any", type: "file", maxSelect: 1, maxSize: 1 << 24 },
+      {
+        name: "song",
+        type: "file",
+        protected: false,
+        maxSelect: 1,
+        maxSize: 1 << 24,
+        mimeTypes: ["audio/mpeg"],
+      },
+      { name: "any", type: "file", protected: false, maxSelect: 1, maxSize: 1 << 24 },
     ],
   },
   {
@@ -108,7 +115,7 @@ export const collections: Array<JsonObject> = [
         maxSelect: 1,
         cascadeDelete: true,
       },
-      { name: "att", type: "file", maxSelect: 1 },
+      { name: "att", type: "file", protected: false, maxSelect: 1 },
     ],
   },
 ];

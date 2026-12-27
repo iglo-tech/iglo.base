@@ -28,6 +28,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { withPrivateRateLimits } from "@test/differential/settings/defaults";
 import { compareResponses, Pairing, readStartingData } from "@test/differential/harness/compare";
 import {
   accessCases,
@@ -575,6 +576,7 @@ describe("stored shapes", () => {
           settings.unknownTop = { nested: [1, 2, { a: null }] };
           settings.meta = { ...settings.meta, unknownMeta: "x", appName: "shapes" };
           delete settings.batch;
+          delete settings.rateLimits!.enabled;
         }),
       );
       const pair = await startPair(source);
@@ -599,7 +601,7 @@ describe("stored shapes", () => {
   );
 
   test(
-    "no settings row: both write the current defaults merged with nothing",
+    "no settings row: fresh settings differ only in their rate limits",
     async () => {
       const source = fixtureCopy((dataDir) => {
         const db = new Database(join(dataDir, "data.db"));
@@ -611,11 +613,14 @@ describe("stored shapes", () => {
       });
       const pair = await startPair(source);
       try {
-        expect(rowDifferences(storedRow(pair.upstreamDir), storedRow(pair.igloDir), false)).toEqual(
-          [],
-        );
+        const reference = storedRow(pair.upstreamDir);
+        if (!reference) {
+          throw new Error("Missing fresh settings");
+        }
+        const expected = { ...reference, value: withPrivateRateLimits(reference.value) };
+        expect(rowDifferences(expected, storedRow(pair.igloDir), false)).toEqual([]);
         const [up, ig] = await Promise.all([getSettings(pair.upstream), getSettings(pair.iglo)]);
-        expect(text(ig)).toBe(text(up));
+        expect(text(ig)).toBe(withPrivateRateLimits(text(up)));
       } finally {
         await Promise.all([stop(pair.upstream), stop(pair.iglo)]);
       }

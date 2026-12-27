@@ -155,10 +155,11 @@ function allFields(people: string): Array<JsonObject> {
     { name: "rm", type: "relation", collectionId: people, maxSelect: 5 },
     { name: "pw", type: "password", cost: 4, hidden: true },
     { name: "secret", type: "text", hidden: true },
-    { name: "f1", type: "file", maxSelect: 1, maxSize: 1_048_576 },
+    { name: "f1", type: "file", protected: false, maxSelect: 1, maxSize: 1_048_576 },
     {
       name: "fm",
       type: "file",
+      protected: false,
       maxSelect: 6,
       maxSize: 1_048_576,
       thumbs: ["50x50", "50x50t", "0x30", "30x0", "40x40f", "40x40b"],
@@ -206,7 +207,7 @@ async function createCollections(c: Client, tag: string): Promise<LegIds> {
       },
       fields: [
         { name: "nick", type: "text", max: 40 },
-        { name: "avatar", type: "file", maxSelect: 1, maxSize: 1_048_576 },
+        { name: "avatar", type: "file", protected: false, maxSelect: 1, maxSize: 1_048_576 },
       ],
       indexes: [`CREATE INDEX idx_${tag}_people_nick ON ${people} (nick)`],
     })) as { id: string }
@@ -243,7 +244,7 @@ async function createCollections(c: Client, tag: string): Promise<LegIds> {
           required: true,
           cascadeDelete: true,
         },
-        { name: "doc", type: "file", maxSelect: 1, maxSize: 1_048_576 },
+        { name: "doc", type: "file", protected: false, maxSelect: 1, maxSize: 1_048_576 },
       ],
     })) as { id: string }
   ).id;
@@ -566,7 +567,7 @@ async function schemaChanges(c: Client, tag: string): Promise<void> {
   const tmp = (await c.post("/api/collections", {
     name: `rt${tag}_tmp`,
     type: "base",
-    fields: [{ name: "doc", type: "file", maxSelect: 1, maxSize: 1_048_576 }],
+    fields: [{ name: "doc", type: "file", protected: false, maxSelect: 1, maxSize: 1_048_576 }],
   })) as { id: string };
   await c.request("POST", records(`rt${tag}_tmp`), {
     form: form({ id: rid(`${tag}tmp1`), doc: file("tmp.txt", "gone with the truncate") }),

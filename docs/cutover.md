@@ -11,7 +11,7 @@ The procedure was rehearsed once on a copy of a real production backup (task M7.
 | `pb_data` directory (`data.db`, `auxiliary.db`, `storage/`, `backups/`) | the same directory, untouched format |
 | settings in `_params` (SMTP, S3, backups, rate limits, trusted proxy, logs) | the same, read from the same rows |
 | `serve --http host:port` | `serve --http host:port` |
-| `--dir`, `--publicDir`, `--migrationsDir`, `--automigrate`, `--queryTimeout`, `--origins`, `--indexFallback`, `--dev` | the same flags with the same defaults (other flags: see below) |
+| `--dir`, `--publicDir`, `--migrationsDir`, `--automigrate`, `--queryTimeout`, `--indexFallback`, `--dev` | the same flags with the same defaults (other flags: see below) |
 | `--encryptionEnv NAME` and the variable it names | the same; the settings stay encrypted with the same key |
 | `pb_public/` static files | served the same way |
 | `pb_migrations/` auto-generated files | the same JavaScript migration files run under Bun ([D23](design/10-decisions.md)). Copy the directory next to `pb_data` (or pass `--migrationsDir`) |
@@ -23,6 +23,7 @@ What does not carry over:
 - `--hooksDir`, `--hooksWatch` and `--hooksPool`: iglo.base refuses them and exits with status 1. Remove them from the command line (PocketBase Docker images often pass `--hooksDir` even when no hooks are used).
 - A `pb_hooks/` directory next to `pb_data`, even an empty one, makes iglo.base print a warning on stderr at start. Move it away if it holds no hooks.
 - `--https` and `serve example.com`: iglo.base serves plain HTTP only ([D30](design/10-decisions.md#d30-no-tls-in-the-app)). TLS ends at the reverse proxy.
+- Cross-origin browser clients require an explicit `--origins` list. Existing file permissions and rate limits carry over. New fields start protected and fresh directories enable [rate limits](operations.md#private-service-defaults). Make any intended public files explicit in schema files and pending migrations.
 - End-user dashboard pages are gone. Set `meta.appURL` to the consumer app and prepare its [confirmation and OAuth2 result routes](operations.md#application-owned-auth) before switching. Check custom templates and superuser recovery. Ask users with pending dashboard links to request new mail after the switch.
 - Anything else listed in [Differences from PocketBase](differences.md): read it once before the switch.
 

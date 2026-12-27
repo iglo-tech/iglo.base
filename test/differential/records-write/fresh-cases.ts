@@ -103,7 +103,7 @@ export function freshCollections(ids: Ids): Array<JsonObject> {
         { name: "g", type: "geoPoint" },
         { name: "r", type: "relation", collectionId: ids("members"), maxSelect: 2 },
         { name: "pw", type: "password", min: 4 },
-        { name: "fl", type: "file", maxSelect: 3, maxSize: 1000 },
+        { name: "fl", type: "file", protected: false, maxSelect: 3, maxSize: 1000 },
         { name: "created", type: "autodate", onCreate: true },
         { name: "updated", type: "autodate", onCreate: true, onUpdate: true },
       ],

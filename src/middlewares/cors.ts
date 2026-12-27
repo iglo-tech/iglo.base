@@ -27,7 +27,7 @@ export interface CORSConfig {
   // response header. The wildcard characters '*' and '?' are supported as
   // subdomain segments and are converted to regex fragments '.*' and '.'.
   //
-  // Optional. Default value ["*"].
+  // Optional. Cross-origin access is opt-in.
   AllowOrigins?: Array<string>;
   // AllowMethods determines the value of the Access-Control-Allow-Methods
   // response header of a preflight response.
@@ -50,7 +50,7 @@ export interface CORSConfig {
 
 // DefaultCORSConfig is the default CORS middleware config.
 export const DefaultCORSConfig = {
-  AllowOrigins: ["*"],
+  AllowOrigins: [] as Array<string>,
   AllowMethods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"],
 };
 
@@ -60,10 +60,7 @@ export function cors(
   logInvalidPattern?: (line: string) => void,
 ): Handler<RequestEvent> {
   // Defaults
-  const allowOrigins =
-    config.AllowOrigins && config.AllowOrigins.length > 0
-      ? config.AllowOrigins
-      : DefaultCORSConfig.AllowOrigins;
+  const allowOrigins = config.AllowOrigins ?? DefaultCORSConfig.AllowOrigins;
   const methods =
     config.AllowMethods && config.AllowMethods.length > 0
       ? config.AllowMethods

@@ -104,6 +104,8 @@ User migrations in `pb_migrations` run as upstream runs them and are recorded in
 
 All rows, including `1640988000_aux_init.go`, are in `data.db`'s `_migrations` table. `auxiliary.db` has no `_migrations` table (checked on real v0.40.x data). PocketBase v0.38.1 through v0.41.0 have the same eight system migrations, and a fresh v0.40.6 install has the same `sqlite_schema`, `_migrations` files and `_collections` rows (but the generated values) as a fresh v0.41.0 install (checked with the v0.40.6 release binary).
 
+New directories use the same schema with [different initial values](04-api-compatibility.md#deliberate-differences) for auth rules and templates, file protection and rate limits. Reading an existing file field with no `protected` member retains its historical public behavior. Creating a field through the API or schema with that member omitted selects protection. No startup migration changes stored rules, fields, templates or settings.
+
 On open:
 
 1. **Empty data directory** (no system migration recorded and none of the tables the baseline creates): create the v0.42.3 schema directly (the end state of all system migrations, taken from a fresh upstream v0.42.3 install), then insert the `_migrations` rows above, so PocketBase sees nothing pending. As upstream does, the `_migrations` table is created first and everything else runs in one `auxiliary.db` transaction around one `data.db` transaction; each row's `applied` is the clock's time in microseconds when it is recorded. The settings load that follows writes the default settings row in `_params`, as upstream's fresh install does (see Settings).
@@ -115,7 +117,7 @@ iglo.base never adds `_migrations` rows of its own. If iglo.base ever needs a fo
 
 ## Settings
 
-- Stored in `_params` row `settings`, with upstream's JSON field names (`meta`, `smtp`, `s3`, `backups`, `rateLimits`, `trustedProxy`, `batch`, `logs`, `superuserIPs`) and defaults.
+- Stored in `_params` row `settings`, with upstream's JSON field names (`meta`, `smtp`, `s3`, `backups`, `rateLimits`, `trustedProxy`, `batch`, `logs`, `superuserIPs`). New settings enable the [private service rate limits](../operations.md#private-service-defaults).
 - The value is written as upstream's `json.Marshal` of the settings struct writes it: members in struct order, `[]` for empty lists, the S3 `secret` only when set, Go's string escaping and integer text. Plain JSON is stored as a BLOB (Go's `[]byte`). A pb_data without the row gets the default settings on start; a row is written only by a save (`PATCH /api/settings`), never on load.
 - **Encryption:** when `--encryptionEnv NAME` is set and `$NAME` holds a 32-character key, the value is AES-256-GCM: base64 of `nonce (12 bytes) || ciphertext || tag`, the nonce from a secure random source, as upstream's `security.Encrypt`, stored as TEXT. Reading accepts plain JSON too, as upstream does, so enabling encryption later works. A value that is not plain JSON fails the start with upstream's message: `invalid settings db data or missing encryption key "NAME"` without a key, the AES-GCM or key size error with one.
 - Loading merges the stored JSON into the current settings (names match case-sensitively; missing keys keep their defaults, so rows from older versions load). Unknown keys in stored settings are ignored and, as upstream does, dropped by the next save.

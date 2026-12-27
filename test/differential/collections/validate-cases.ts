@@ -552,7 +552,7 @@ export const validateCases: Array<ValidateCase> = [
         { name: "d", type: "date" },
         { name: "s", type: "select", values: ["a", "b"], maxSelect: 2 },
         { name: "j", type: "json" },
-        { name: "f", type: "file", maxSelect: 2, maxSize: 1000 },
+        { name: "f", type: "file", protected: false, maxSelect: 2, maxSize: 1000 },
         { name: "r", type: "relation", collectionId: ctx.id("posts"), maxSelect: 1 },
         { name: "p", type: "password", min: 8 },
         { name: "ed", type: "editor" },

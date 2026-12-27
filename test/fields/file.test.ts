@@ -845,9 +845,18 @@ describe("errors", () => {
 });
 
 describe("settings JSON", () => {
+  test("only an explicit false opts a new field out of protection", () => {
+    const field = new FileField();
+    field.unmarshalJSON('{"protected":null}');
+    expect(field.protected).toBe(true);
+    expect(() => field.unmarshalJSON('{"protected":"false"}')).toThrow();
+    field.unmarshalJSON('{"protected":false}');
+    expect(field.protected).toBe(false);
+  });
+
   test("marshal", () => {
     expect(new FileField().marshalJSON()).toBe(
-      `{"name":"","id":"","system":false,"hidden":false,"presentable":false,"help":"","maxSize":0,"maxSelect":0,"mimeTypes":[],"thumbs":[],"protected":false,"required":false}`,
+      `{"name":"","id":"","system":false,"hidden":false,"presentable":false,"help":"","maxSize":0,"maxSelect":0,"mimeTypes":[],"thumbs":[],"protected":true,"required":false}`,
     );
   });
 

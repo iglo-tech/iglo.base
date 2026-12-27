@@ -5,12 +5,13 @@
 //     directory and stop. data.db and auxiliary.db must have the same
 //     sqlite_schema (type, name, tbl_name, sql, in order), the same
 //     `_migrations` files in the same order, and the same `_collections`
-//     rows except the generated values (token secrets, created, updated),
-//     which must have upstream's formats. The one schema difference is
+//     rows except initial rules, email paths, avatar protection and generated
+//     values (token secrets, created, updated), whose formats must match.
+//     The one schema difference is
 //     `sqlite_stat4`, which upstream's SQLite build creates on PRAGMA
 //     optimize and Bun's (no SQLITE_ENABLE_STAT4) cannot
 //     (03-data-compatibility.md, "SQLite settings"). Both write the
-//     default settings row, with the same value bytes (a BLOB).
+//     default settings row, as a BLOB with different rate limits.
 //   - upstream started on iglo.base's fresh pb_data finds nothing pending:
 //     no new `_migrations` rows, no schema or `_collections` change, and
 //     it serves the collections.
@@ -22,6 +23,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { withPrivateRateLimits } from "@test/differential/settings/defaults";
 import { copyDataDir } from "@test/scenarios/fixture";
 import { dumpPbData, withoutStat4 } from "@test/migrations/dump";
 import type { PbDataDump } from "@test/migrations/dump";
@@ -122,7 +124,13 @@ test("`_collections` rows equal upstream's but the generated values", () => {
     deleteRule: ownerRule,
   });
   const expected = upstreamFresh.collections.map((row) => ({
-    ...(row.name === "users" ? { ...row, ...locked } : row),
+    ...(row.name === "users"
+      ? {
+          ...row,
+          ...locked,
+          fields: String(row.fields).replace('"protected":false', '"protected":true'),
+        }
+      : row),
     options: String(row.options).replaceAll("/_/#/auth/", "/auth/"),
   }));
   expect(normalizedCollections(igloFresh)).toEqual(
@@ -137,7 +145,7 @@ test("`_collections` rows equal upstream's but the generated values", () => {
   expect(users(upstreamFresh)?.updated).not.toBe(users(upstreamFresh)?.created);
 });
 
-test("the default settings row is the only `_params` row, with upstream's value", () => {
+test("the default settings row is the only `_params` row, with stricter rate limits", () => {
   expect(upstreamFresh.params).toEqual([{ id: "settings" }]);
   expect(igloFresh.params).toEqual([{ id: "settings" }]);
 
@@ -145,7 +153,9 @@ test("the default settings row is the only `_params` row, with upstream's value"
   const igloRow = readSettingsRow(igloDir);
   expect(igloRow.type).toBe("blob");
   expect(upstreamRow.type).toBe("blob");
-  expect(new TextDecoder().decode(igloRow.value)).toBe(new TextDecoder().decode(upstreamRow.value));
+  const upstreamText = new TextDecoder().decode(upstreamRow.value);
+  const igloText = new TextDecoder().decode(igloRow.value);
+  expect(igloText).toBe(withPrivateRateLimits(upstreamText));
   for (const row of [upstreamRow, igloRow]) {
     expect(row.created).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}Z$/);
     expect(row.updated).toBe(row.created);

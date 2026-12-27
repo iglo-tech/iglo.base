@@ -483,7 +483,7 @@ describe("batch", () => {
         jsonBody({
           name: "flegacy",
           type: "base",
-          fields: [{ name: "doc", type: "file", maxSelect: 1, maxSize: 1 << 20 }],
+          fields: [{ name: "doc", type: "file", protected: false, maxSelect: 1, maxSize: 1 << 20 }],
         }),
     );
     await same(
@@ -736,7 +736,7 @@ describe("record and collection deletes", () => {
       name: "s3deletes",
       type: "base",
       createRule: "",
-      fields: [{ name: "doc", type: "file", maxSelect: 1 }],
+      fields: [{ name: "doc", type: "file", protected: false, maxSelect: 1 }],
     };
     await same(
       "POST",

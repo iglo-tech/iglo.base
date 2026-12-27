@@ -160,8 +160,19 @@ const builtIns = ["__pbDBOptimize__", "__pbMFACleanup__", "__pbOTPCleanup__", "_
 
 describe("GET /api/crons", () => {
   test(
-    "a fresh server",
-    () => withServers({ fresh: true }, (servers) => expectSameList(servers, builtIns)),
+    "a fresh server also schedules rate limiter cleanup after sign-in",
+    () =>
+      withServers({ fresh: true }, async (servers) => {
+        const iglo = servers[1];
+        const jobs = JSON.parse((await list(iglo)).bytes) as Array<{
+          id: string;
+          expression: string;
+        }>;
+        expect(jobs.map((job) => job.id)).toEqual([...builtIns, "__pbRateLimitersCleanup__"]);
+        expect(jobs.at(-1)?.expression).toBe("2 * * * *");
+        expect((await patchSettings(iglo, { rateLimits: { enabled: false } })).status).toBe(200);
+        await expectSameList(servers, builtIns);
+      }),
     timeout,
   );
 

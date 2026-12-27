@@ -141,7 +141,7 @@ export const collectionSteps: Array<CollectionStep> = [
         { name: "publishedAt", type: "date" },
         { name: "website", type: "url" },
         { name: "contactEmail", type: "email" },
-        { name: "attachments", type: "file", maxSelect: 3, maxSize: 1_000_000 },
+        { name: "attachments", type: "file", protected: false, maxSelect: 3, maxSize: 1_000_000 },
         { name: "hiddenScore", type: "number", hidden: true },
         { name: "slug", type: "text" },
         { name: "created", type: "autodate", onCreate: true },

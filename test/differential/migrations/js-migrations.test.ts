@@ -294,7 +294,7 @@ migrate((app) => {
     { id: "j1", name: "config", type: "json" },
     { id: "s1", name: "tags", type: "select", values: ["a", "b"], maxSelect: 2 },
     { id: "r1", name: "rels", type: "relation", collectionId: users.id, maxSelect: 5 },
-    { id: "f1", name: "pics", type: "file", maxSelect: 2, maxSize: 100 },
+    { id: "f1", name: "pics", type: "file", protected: false, maxSelect: 2, maxSize: 100 },
     { id: "g1", name: "loc", type: "geoPoint" },
   ] });
   app.save(c);

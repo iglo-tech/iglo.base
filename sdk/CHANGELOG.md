@@ -1,3 +1,10 @@
+## 1.2.0
+
+- All five SSR adapters now support a server-only session with an HttpOnly cookie and a private backend URL. Browser token renewal and popup handoff require an explicit browser integration.
+- The server entry point `@iglo.tech/iglo.base/ssr` adds `createBearerClient` for one incoming request and `createServiceClient` for a restricted worker account with coordinated refresh and sign-in.
+- Realtime accepts a custom `eventSourceFactory` and uses a fetch stream when the runtime has no global `EventSource`. Bun needs no DOM shim.
+- Auth collections support `startOAuth2` and `finishOAuth2` for server-managed OAuth2 flows.
+
 ## 1.1.0
 
 - Forked from the PocketBase JavaScript SDK v0.29.0 (`2764bb6621f369da23fc671af00d0b1d57cb9fda`), up from v0.28.1. The v0.28.2 changes are ported: the upstream error messages and comments link to the new host. Our links to iglo.base are unchanged.

@@ -57,6 +57,8 @@ test("create a collection and a record with a file, edit it, list it, delete it"
       .map((f) => `${f.name}:${f.type}`),
   ).toEqual(["text:text", "number:number", "bool:bool", "file:file"]);
 
+  expect(fields.find((field) => field.type === "file")).toMatchObject({ protected: true });
+
   // a record with a file
   const upload = writeTempFile("note.txt", "hello dashboard\n");
   await browser.click("button", "New record");
@@ -72,7 +74,14 @@ test("create a collection and a record with a file, edit it, list it, delete it"
   const created = items[0]!;
   expect(created).toMatchObject({ text: "first post", number: 42, bool: true });
   expect(created.file).toMatch(/^note_\w+\.txt$/);
-  const fileRes = await fx.api(`/api/files/posts/${created.id}/${created.file}`);
+  const path = `/api/files/posts/${created.id}/${created.file}`;
+  expect((await fx.api(path)).status).toBe(404);
+  const issued = await fx.api("/api/files/token", { method: "POST" });
+  expect(issued.status).toBe(200);
+  const { token } = (await issued.json()) as { token: string };
+  const fileURL = path + "?token=" + encodeURIComponent(token);
+  const fileRes = await fx.api(fileURL);
+  expect(fileRes.status).toBe(200);
   expect(await fileRes.text()).toBe("hello dashboard\n");
 
   // the list shows it
@@ -95,11 +104,11 @@ test("create a collection and a record with a file, edit it, list it, delete it"
   // delete (saving closes the panel; open the record again)
   await browser.run("click", "tbody tr:nth-child(1) td:nth-child(3)");
   await browser.waitForText("Edit posts record");
-  await browser.click("button", "More options");
+  await browser.run("click", '.record-upsert-modal .modal-header button[title="More options"]');
   await browser.click("button", "Delete");
   await browser.click("button", "Delete record");
   await browser.waitForText("Successfully deleted record");
   expect(await listRecords()).toHaveLength(0);
-  expect((await fx.api(`/api/files/posts/${created.id}/${created.file}`)).status).toBe(404);
+  expect((await fx.api(fileURL)).status).toBe(404);
   await browser.waitForText("No records found");
 });

@@ -55,5 +55,5 @@ Placeholders as upstream: `{APP_NAME}`, `{APP_URL}`, `{TOKEN}`, `{OTP}`, `{OTP_I
 
 ## Rate limits and abuse
 
-- Default rate-limit rules from upstream settings (`*:auth` 2 per 3 s, `*:create` 20 per 5 s, `/api/batch` 3 per 1 s, `/api/` 300 per 10 s) and the same matching by label, method and audience (`@guest`, `@auth`).
+- [Fresh rate limits](../operations.md#private-service-defaults) are enabled. Sign-in and confirmation actions allow 10 per minute each, email requests 5 per minute each. The `*:create`, `/api/batch` and `/api/` limits, label and audience matching, and per-IP accounting follow upstream. Saved settings take precedence.
 - The superuser installer link and `superuser otp` command behave as upstream ([Admin UI](08-admin-ui.md#installer)).

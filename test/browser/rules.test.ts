@@ -16,7 +16,11 @@ beforeAll(async () => {
   const created = await fx.api("/api/collections", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "posts", type: "base" }),
+    body: JSON.stringify({
+      name: "posts",
+      type: "base",
+      fields: [{ type: "file", name: "logo", protected: false }],
+    }),
   });
   expect(created.status).toBe(200);
 }, 60_000);
@@ -33,11 +37,16 @@ async function listRule(): Promise<string | null> {
   return ((await res.json()) as { listRule: string | null }).listRule;
 }
 
-async function openRules(collection = "posts"): Promise<void> {
+async function openFields(collection = "posts"): Promise<void> {
   await browser.open("about:blank");
   await browser.open(`${fx.server.url}/_/#/collections?collection=${collection}`);
   await browser.run("wait", ".btn-collection-settings");
   await browser.run("eval", "document.querySelector('.btn-collection-settings').click()");
+  await browser.waitForText("New field");
+}
+
+async function openRules(collection = "posts"): Promise<void> {
+  await openFields(collection);
   await browser.click("button", "API rules");
   await browser.run("wait", field);
 }
@@ -92,8 +101,33 @@ test("a duplicate of a collection with public rules is superuser-only", async ()
     ...others,
     listRule: null,
     createRule: null,
+    fields: expect.arrayContaining([expect.objectContaining({ name: "logo", protected: true })]),
   });
-  expect(await get("posts")).toMatchObject({ ...others, listRule: "", createRule: "" });
+  expect(await get("posts")).toMatchObject({
+    ...others,
+    listRule: "",
+    createRule: "",
+    fields: expect.arrayContaining([expect.objectContaining({ name: "logo", protected: false })]),
+  });
+}, 60_000);
+
+test("a new file starts protected without changing an existing public field", async () => {
+  await openFields();
+  await browser.click("button", "New field");
+  await browser.click("button", "File");
+  const flags = await browser.run(
+    "eval",
+    `[...document.querySelectorAll('.field-type-file input[name$=".protected"]')].map((el) => el.checked)`,
+  );
+  expect(JSON.parse(flags)).toEqual([false, true]);
+  await save();
+  const result = await fx.api("/api/collections/posts");
+  expect(await result.json()).toMatchObject({
+    fields: expect.arrayContaining([
+      expect.objectContaining({ name: "logo", protected: false }),
+      expect.objectContaining({ name: "file", protected: true }),
+    ]),
+  });
 }, 60_000);
 
 test("the manage rule offers no public choice", async () => {

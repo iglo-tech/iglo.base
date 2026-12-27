@@ -45,7 +45,7 @@ export interface ServeConfig {
   httpsAddr: string;
   // domains for the TLS certificate
   certificateDomains: Array<string>;
-  // AllowedOrigins is an optional list of CORS origins (default to "*").
+  // An empty allowlist sends no cross-origin grants.
   allowedOrigins: Array<string>;
   // the directory to serve static files from (--publicDir) and whether a
   // missing static path falls back to its index.html (--indexFallback)
@@ -335,15 +335,16 @@ export function newServeRouter(
   logLine: (line: string) => void = () => {},
   options: RouterOptions = {},
 ): Router<RequestEvent> {
-  const allowedOrigins = config.allowedOrigins.length > 0 ? config.allowedOrigins : ["*"];
-
   const router = newRouter(app, {
     ...options,
     publicDir: { dir: config.publicDir, indexFallback: config.indexFallback },
   });
 
   router.bind(
-    cors({ AllowOrigins: allowedOrigins, AllowMethods: DefaultCORSConfig.AllowMethods }, logLine),
+    cors(
+      { AllowOrigins: config.allowedOrigins, AllowMethods: DefaultCORSConfig.AllowMethods },
+      logLine,
+    ),
   );
 
   if (config.ui) {

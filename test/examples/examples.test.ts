@@ -75,7 +75,7 @@ async function startPocketBase(kind: ServerKind, dataDir: string): Promise<Pocke
     const up = await startUpstream({ dataDir });
     return { kind, url: up.url, stop: () => up.stop() };
   }
-  const ig = await startServer([], dataDir);
+  const ig = await startServer(["--origins=http://127.0.0.1:*"], dataDir);
   return {
     kind,
     url: ig.url,

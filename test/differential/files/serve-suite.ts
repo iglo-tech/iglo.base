@@ -489,6 +489,7 @@ export function serveSuite(storage: "local" | "s3"): void {
             {
               name: "pub",
               type: "file",
+              protected: false,
               maxSelect: 1,
               maxSize: 50_000_000,
               thumbs: [...thumbSizes, ...crossSizes, ...compatSizes],

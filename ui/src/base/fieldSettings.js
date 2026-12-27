@@ -28,6 +28,10 @@ window.app.components.fieldSettings = function(data, settingsArg = {}) {
         clone.name = getUniqueFieldName(data.collection.fields, clone.name + "_copy");
         clone.__detailsOpen = true;
 
+        if (clone.type === "file") {
+            clone.protected = true;
+        }
+
         if (clone.primaryKey) {
             clone.primaryKey = false;
         }

@@ -81,6 +81,7 @@ Each field is keyed by its name, and its order in the file is its order in the A
 
 - `type`: one of `text`, `editor`, `number`, `bool`, `email`, `url`, `date`, `autodate`, `select`, `json`, `geoPoint`, `relation`, `file` or `password`.
 - The other options are the ones the dashboard has, under the same names: `required`, `max`, `values`, `maxSelect` and so on. Your editor lists the options of each type.
+- File fields default to `protected: true`. Downloads then depend on the collection view rule. Use `"protected": false` for public downloads. When updating a pre-v2 schema, review `schema plan` for omitted flags, including the default avatar.
 - A `relation` names its target collection by name, in `collection`, not by id.
 - `description` is for your editors and generated types.
 - `tsType` is on `json` fields only: the TypeScript type of the value, such as `"string[]"`.

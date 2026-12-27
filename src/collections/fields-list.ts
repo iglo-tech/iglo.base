@@ -8,6 +8,7 @@
 import { crc32Checksum } from "@/db/db";
 import type { Field, FieldsListReader } from "@/fields/field";
 import { goQuote } from "@/fields/field";
+import { FileField } from "@/fields/file";
 import { fieldFactory } from "@/fields/fields";
 import { arrayElements, decodeString, unmarshalGoStruct } from "@/collections/go-json-struct";
 import {
@@ -339,15 +340,18 @@ export class FieldsList implements FieldsListReader {
       data = "[]";
     }
 
-    this.unmarshalJSON(data);
+    this.decode(data, true);
   }
 
   // UnmarshalJSON implements json.Unmarshaler and
   // loads the provided json data into the current FieldsList.
   unmarshalJSON(data: string | Uint8Array): void {
-    const elements = arrayElements(data) ?? [];
+    this.decode(data, false);
+  }
 
-    const fields = elements.map(fieldWithTypeUnmarshalJSON);
+  private decode(data: string | Uint8Array, fromStorage: boolean): void {
+    const elements = arrayElements(data) ?? [];
+    const fields = elements.map((raw) => fieldWithTypeUnmarshalJSON(raw, fromStorage));
 
     this.list = []; // reset
 
@@ -390,7 +394,7 @@ function marshaledJSONtoFieldsList(rawJSON: string | Uint8Array): FieldsList {
 
 // fieldWithType.UnmarshalJSON: the field type is read first to construct
 // a blank field of that type, which then reads the whole object.
-function fieldWithTypeUnmarshalJSON(data: string): Field {
+function fieldWithTypeUnmarshalJSON(data: string, fromStorage: boolean): Field {
   // extract the field type to init a blank factory
   let type = "";
   try {
@@ -405,6 +409,11 @@ function fieldWithTypeUnmarshalJSON(data: string): Field {
   }
 
   const field = factory();
+  // Older pb_data can omit the flag. Preserve the old meaning of an absent
+  // value on disk while allowing explicit flags to win in both directions.
+  if (fromStorage && isInstance(FileField, field)) {
+    field.protected = false;
+  }
 
   // unmarshal the rest of the data into the created field
   try {

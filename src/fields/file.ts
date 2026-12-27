@@ -69,6 +69,7 @@ import type { S3System } from "@/tools/filesystem/s3-system";
 import { toUniqueStringSlice } from "@/tools/list/list";
 import { lazyMustCompile } from "@/tools/regexp/regexp";
 import {
+  anyType,
   boolType,
   bytesToText,
   goInt,
@@ -205,21 +206,16 @@ export class FileField
   //   - Wx0  (eg. 100x0)    - resize to W width preserving the aspect ratio
   thumbs: Array<string> = [];
 
-  // Protected will require the users to provide a special file token to
-  // access the file.
-  //
-  // Note that by default all files are publicly accessible.
-  //
-  // For the majority of the cases this is fine because by default all file
-  // names have random part appended to their name which need to be known
-  // by the user before accessing the file.
-  protected = false;
+  // Protected files use the record view rule. Without a valid file token
+  // the rule is evaluated as a guest.
+  protected: boolean;
 
   // Required will require the field value to have at least one file.
   required = false;
 
   constructor(init: Partial<FileFieldSettings> = {}) {
     Object.assign(this, init);
+    this.protected = init.protected ?? true;
   }
 
   // Type implements [Field.Type] interface method.
@@ -1032,7 +1028,17 @@ export class FileField
         maxSelect: (v) => (this.maxSelect = v),
         mimeTypes: (v) => (this.mimeTypes = v ?? []),
         thumbs: (v) => (this.thumbs = v ?? []),
-        protected: (v) => (this.protected = v),
+        protected: (v) => {
+          // A JSON null normally decodes to false for a Go bool. Keep the
+          // creation or storage default unless the flag was set explicitly.
+          if (v === null) {
+            return;
+          }
+          if (typeof v !== "boolean") {
+            throw new Error("protected must be a boolean");
+          }
+          this.protected = v;
+        },
         required: (v) => (this.required = v),
       },
       {
@@ -1046,7 +1052,7 @@ export class FileField
         maxSelect: intType,
         mimeTypes: sliceOf(stringType),
         thumbs: sliceOf(stringType),
-        protected: boolType,
+        protected: anyType,
         required: boolType,
       },
       () => Object.assign(this, new FileField()),
