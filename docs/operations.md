@@ -283,7 +283,9 @@ Set **Settings → Application → Application URL** (`meta.appURL`) to the trus
 | `/auth/confirm-password-reset/{TOKEN}` | `confirm-password-reset` | `token`, `password`, `passwordConfirm` |
 | `/auth/confirm-email-change/{TOKEN}` | `confirm-email-change` | `token`, current `password` |
 
-Choose the collection on the server. For multiple collections give each its own template path. Ask for confirmation before submitting so mail scanners cannot consume links. Keep tokens out of proxy logs, analytics and referrers. Use `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. OTP and login alerts require no pages.
+Choose the collection on the server. For multiple collections give each its own template path. Ask for confirmation before submitting so mail scanners cannot consume links. OTP and login alerts require no pages.
+
+Keep tokens out of proxy logs, analytics and referrers. Use `Cache-Control: no-store`. For confirmation forms that check `Origin` on POST, use `Referrer-Policy: strict-origin` as in the [Bun example](../examples/bun/server.ts). This keeps the token path out of `Referer` and preserves the origin for the CSRF check. With `no-referrer`, browsers can send `Origin: null` and the guard will reject the form.
 
 Existing templates stay on disk. At send time iglo.base maps the legacy `/_/#/auth/` segment to `/auth/`. Update any hard-coded hostnames and replace outstanding links by requesting fresh emails after cutover. The dashboard can still request a superuser reset. Set a separate `_superusers` reset template with an operator-only app URL that submits to `/api/collections/_superusers/confirm-password-reset`, or recover with `iglo-base superuser upsert`. The shared default URL must be trusted with reset tokens.
 
@@ -438,7 +440,9 @@ There is no `update` command. A version number is not a promise of a release sch
 
 ## Logs and health
 
-The activity logger masks credential parameters such as `token`, `auth`, `password`, `key`, `secret`, `code`, `state`, `access_token` and `refresh_token` in the request URL and Referer before printing or storing a new entry. Managed OAuth2 callbacks omit the query and Referer entirely. Old log rows and copies already exported keep their contents. Review retention and permissions, avoid secrets in paths or arbitrary parameters and configure separate redaction at every proxy and application log.
+The activity logger masks credential parameters such as `token`, `auth`, `password`, `key`, `secret`, `code`, `state`, `access_token` and `refresh_token` in the request URL and Referer before printing or storing a new entry. Nested query values and some compound filters can also be masked in logs. The API still receives the original input. Managed OAuth2 callbacks omit the query and Referer entirely.
+
+Old log rows and copies already exported keep their contents. Review retention and permissions, avoid secrets in paths or arbitrary parameters and configure separate redaction at every proxy and application log.
 
 - **Console:** the server prints the startup banner and errors and warnings that need attention. Under systemd read it with `journalctl -u iglo-base`, under Docker with `docker logs iglo`. With `--dev` it prints every request and SQL statement too.
 - **Request logs** are stored in `auxiliary.db` and shown in the dashboard under **Logs**, and in the API at `/api/logs` for superusers. A new instance keeps them for 5 days and stores client IPs. Change that in **Settings → Application** (`logs` in the settings API).
