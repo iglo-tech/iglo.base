@@ -1,5 +1,5 @@
 // The app's one iglo.base adapter. Created lazily, once per server process: the session cache and
-// the superuser client live here, and every request (middleware, pages, route handlers) shares them.
+// optional browser credentials live here, and every request (middleware, pages, route handlers) shares them.
 import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 
@@ -23,7 +23,7 @@ async function create(): Promise<NextAuth> {
   const url = required("PB_URL");
   const fallback = readableCookie();
   let superuser: SuperuserClient | undefined;
-  if (!fallback) {
+  if (!fallback && process.env.PB_SUPERUSER_EMAIL) {
     superuser = await createSuperuserClient({
       url,
       email: required("PB_SUPERUSER_EMAIL"),

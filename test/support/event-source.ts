@@ -1,8 +1,5 @@
-// A test-only EventSource on fetch. The JavaScript SDK's realtime service
-// uses the global EventSource, which Bun does not have. installEventSource()
-// sets the global; the SDK only uses the constructor, addEventListener,
-// removeEventListener, onerror and close(), and reads `data` and
-// `lastEventId` of the events.
+// A test-only global EventSource for upstream parity and the SDK's native-transport path.
+// The DOM-free Bun integration exercises the SDK's own fallback without installing this shim.
 
 export interface SseMessage {
   type: string;

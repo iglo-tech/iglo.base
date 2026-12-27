@@ -18,6 +18,7 @@
     "paths": {
       "@/*": ["./src/*"],
       "@schema/*": ["./schema/*"],
+      "@examples/*": ["./examples/*"],
       "@test/*": ["./test/*"],
       "@dist/*": ["./dist/*"],
       "@sdk/*": ["./sdk/src/*"],

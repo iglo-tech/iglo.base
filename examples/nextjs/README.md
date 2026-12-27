@@ -5,7 +5,7 @@ The step-by-step guide for this app is the [Next.js section of the SSR guide](..
 A small Next.js app that shows iglo.base's server-side rendering support through the
 `@iglo.tech/iglo.base/ssr/next` adapter (see `docs/design/13-ssr.md`, "Framework adapters"). It signs users
 in with a form, keeps the session in an HttpOnly cookie, checks it on each request, and shows a
-realtime collection on a page whose browser client never sees the session token.
+realtime collection when browser mode is enabled.
 
 What the pages show:
 
@@ -15,8 +15,7 @@ What the pages show:
 - `/live` subscribes to the `ssr_live` collection with a browser client and lists the ids of the
   records that arrive.
 - `/api/me` returns the signed-in user as JSON, or 401.
-- `POST /session/login` and `POST /logout` change the session. The adapter answers
-  `/api/pb/renew`, `/api/pb/popup` and the OAuth2 routes itself.
+- `POST /session/login` and `POST /logout` change the session. The adapter handles the OAuth2 redirect routes. Browser mode adds `/api/pb/renew` and `/api/pb/popup`.
 
 The request hook is `proxy.ts` (Next.js 16). A proxy runs on the Node.js runtime, which the
 adapter requires: the Edge runtime is not supported. On Next.js 15.5 the same code is a
@@ -31,16 +30,17 @@ bun install
 bun run build
 PORT=3000 HOST=127.0.0.1 APP_ORIGIN=http://127.0.0.1:3000 \
   PB_URL=http://127.0.0.1:8090 \
-  PB_SUPERUSER_EMAIL=... PB_SUPERUSER_PASSWORD=... \
   bun run start
 ```
 
-Variables:
+The default is server-only. No browser token or public API URL is needed. To enable the optional live page, supply a public URL and one of the browser credential options below. Only browser mode mounts the renewal and popup routes.
+
+Variables
 
 - `PB_URL`: iglo.base's URL as the app server reaches it (required).
-- `PB_PUBLIC_URL`: the URL the browser uses for realtime (default `PB_URL`).
+- `PB_PUBLIC_URL`: the URL the browser uses for realtime (browser mode only).
 - `PB_SUPERUSER_EMAIL` and `PB_SUPERUSER_PASSWORD`: a superuser that mints the browser tokens
-  (required unless `PB_READABLE_COOKIE=1`).
+  (optional).
 - `PB_READABLE_COOKIE=1`: the fallback without superuser credentials. The session cookie is then
   readable by page scripts, which is weaker against XSS. Set it instead of the superuser variables.
 - `APP_ORIGIN`: the app's public origin, such as `https://app.example.com` (sets the cookie's
@@ -52,7 +52,7 @@ OAuth2 callbacks: the redirect flow this example uses needs `<APP_ORIGIN>/api/pb
 The fallback, with no superuser variables:
 
 ```sh
-PB_READABLE_COOKIE=1 PB_URL=http://127.0.0.1:8090 APP_ORIGIN=http://127.0.0.1:3000 bun run start
+PB_READABLE_COOKIE=1 PB_PUBLIC_URL=http://127.0.0.1:8090 PB_URL=http://127.0.0.1:8090 APP_ORIGIN=http://127.0.0.1:3000 bun run start
 ```
 
 The credentials used by the end-to-end tests are test-only fixtures. Do not use them anywhere

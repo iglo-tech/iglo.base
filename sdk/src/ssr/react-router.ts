@@ -83,7 +83,7 @@ export function sessionHeaders({
  * The React Router adapter. The options carry the app's session cache and superuser client, which
  * it creates once; nothing here keeps state between requests.
  *
- * @throws {TypeError} without a superuser client and without `readableCookie: true`
+ * Defaults to server-only sessions. Browser access must be enabled explicitly.
  */
 export function createReactRouterAuth(options: AdapterOptions): ReactRouterAuth {
   const resolved = resolveAdapterOptions(options);

@@ -8,7 +8,7 @@
   let ids: string[] = $state([]);
 
   onMount(() => {
-    if (!data.browser) {
+    if (!data.browser || !data.url) {
       return;
     }
     const pb = createBrowserClient({
@@ -30,8 +30,8 @@
 </script>
 
 <h1>live</h1>
-{#if !data.browser}
-  <p>not signed in</p>
+{#if !data.browser || !data.url}
+  <p>Browser access requires a public URL and a signed-in browser session.</p>
 {:else}
   <p>{subscribed ? "subscribed" : "connecting"}</p>
   <ul>

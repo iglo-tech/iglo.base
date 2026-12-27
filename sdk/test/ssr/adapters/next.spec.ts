@@ -489,3 +489,17 @@ describe("createNextAuth: no-cache headers and runtime", () => {
     await Promise.resolve(expect(import("@sdk/ssr/browser")).rejects.toThrow(/Node\.js runtime/));
   });
 });
+
+test("server-only middleware leaves browser routes alone and never issues a browser token", async () => {
+  const { auth, forwarded } = setup({ mode: "server-only", readableCookie: false });
+  const cookie = sessionCookie("__Host-pb_auth", token("first", 1), "first");
+  for (const path of ["/api/pb/renew", "/api/pb/popup"]) {
+    const response = await auth.middleware(request(path, { method: "POST", origin: APP, cookie }));
+    expect(await response.text()).toBe("next");
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const header = forwarded[forwarded.length - 1]?.get("cookie") ?? "";
+    const session = await auth.serverSession({ cookies: readOnlyStore(header) });
+    expect(session.server.authStore.record?.id).toBe("first");
+    expect(await session.browserToken()).toBeNull();
+  }
+});

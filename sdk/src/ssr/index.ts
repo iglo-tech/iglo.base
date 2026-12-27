@@ -29,3 +29,9 @@ export type {
 } from "@sdk/ssr/types";
 export type { CsrfOptions, CsrfResult, OriginCheck } from "@sdk/ssr/csrf";
 export type { PopupHandOffOptions } from "@sdk/ssr/popup";
+export {
+  createBearerClient,
+  createServiceClient,
+  type CreateBearerClientOptions,
+  type CreateServiceClientOptions,
+} from "@sdk/ssr/private-client";

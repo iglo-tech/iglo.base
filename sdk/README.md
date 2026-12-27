@@ -70,17 +70,7 @@ import PocketBase from '@iglo.tech/iglo.base'
 > import 'cross-fetch/polyfill';
 > ```
 ---
-> 🔧 Node doesn't have native `EventSource` implementation, so in order to use the realtime subscriptions you'll need to load a `EventSource` polyfill.
-> ```js
-> // for server: npm install eventsource --save
-> import { EventSource } from "eventsource";
->
-> // for React Native: npm install react-native-sse --save
-> import EventSource from "react-native-sse";
->
-> global.EventSource = EventSource;
-> ```
-
+Realtime uses native EventSource when available. Bun and other runtimes with streaming fetch, EventTarget and MessageEvent work without a DOM or a global polyfill. To inject a transport, set `pb.realtime.eventSourceFactory = url => new FetchEventSource(url, myFetch)` before subscribing. Import `FetchEventSource` from the main entry. Close subscriptions with `await pb.realtime.unsubscribe()`.
 
 ## Usage
 
@@ -451,13 +441,13 @@ To accomplish this, the SDK provides 2 function hooks:
 
 ### Server-side rendering
 
-`@iglo.tech/iglo.base/ssr` lets your server render pages for signed-in users. Each request gets its own client, the session lives in an HttpOnly cookie, and the browser receives only a short token for realtime. The SDK also provides the browser entry `@iglo.tech/iglo.base/ssr/browser` (`createBrowserClient`), which is safe to bundle for the browser.
+All five framework adapters default to private, server-only sessions with a private API URL and an HttpOnly cookie. No superuser, public API URL or browser token endpoint is required. See the [private Bun example](https://github.com/iglo-tech/iglo.base/tree/main/examples/bun) and [bearer and worker recipes](https://github.com/iglo-tech/iglo.base/blob/main/docs/ssr.md#private-backends). Browser access is optional.
 
-`@iglo.tech/iglo.base/ssr` is server-only: import it only in server code. Its exports include `createServerClient`, `createSuperuserClient`, `createSessionCache`, `createRequestCookieAdapter`, `mintBrowserToken`, `handleBrowserTokenRenew`, `handlePopupHandOff`, `checkCsrf`, `checkOrigin` and `SSR_NO_CACHE_HEADERS`. The framework adapters are `@iglo.tech/iglo.base/ssr/next`, `/sveltekit`, `/nuxt`, `/astro` and `/react-router`.
+`@iglo.tech/iglo.base/ssr` is server-only: import it only in server code. Its exports include `createBearerClient`, `createServiceClient`, `createServerClient`, `createSuperuserClient`, `createSessionCache`, `createRequestCookieAdapter`, `mintBrowserToken`, `handleBrowserTokenRenew`, `handlePopupHandOff`, `checkCsrf`, `checkOrigin` and `SSR_NO_CACHE_HEADERS`. The framework adapters are `@iglo.tech/iglo.base/ssr/next`, `/sveltekit`, `/nuxt`, `/astro` and `/react-router`.
 
 `createSessionCache({ ttl, maxEntries })` takes two optional options. `ttl` is in milliseconds (default 300000, five minutes), and `maxEntries` defaults to 10000. A session served from the cache can stay signed in for up to `ttl` after iglo.base revokes it; the guide's [session cache](https://github.com/iglo-tech/iglo.base/blob/main/docs/ssr.md#the-session-cache) section covers the trade-off.
 
-For a provider that returns by POST, such as Sign in with Apple, use the popup flow (`authWithOAuth2()` in the browser, then `handOff()`). Register `<PB_PUBLIC_URL>/api/oauth2-redirect` with that provider, not the app's callback URL; the guide's [OAuth2 providers](https://github.com/iglo-tech/iglo.base/blob/main/docs/ssr.md#oauth2-providers) section explains both flows.
+In browser mode a provider that returns by POST, such as Sign in with Apple, can use the popup flow (`authWithOAuth2()` in the browser, then `handOff()`). Register `<PB_PUBLIC_URL>/api/oauth2-redirect` with that provider, not the app's callback URL; the guide's [OAuth2 providers](https://github.com/iglo-tech/iglo.base/blob/main/docs/ssr.md#oauth2-providers) section explains both flows.
 
 For setup, the framework sections, caching headers, security notes and troubleshooting, read the **[server-side rendering guide](https://github.com/iglo-tech/iglo.base/blob/main/docs/ssr.md)**. The example apps are in [`examples/nextjs`](https://github.com/iglo-tech/iglo.base/tree/main/examples/nextjs) and [`examples/sveltekit`](https://github.com/iglo-tech/iglo.base/tree/main/examples/sveltekit).
 

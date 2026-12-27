@@ -352,7 +352,10 @@ export class ServerClient extends Client {
     }
 
     this._lastToken = session.token;
-    this._setLocalSession(session.token, recordForToken(session.token, session.record));
+    this._setLocalSession(
+      session.token,
+      this._options.requireVerifiedSession ? null : recordForToken(session.token, session.record),
+    );
     await this._checkSession(false);
   }
 
@@ -458,7 +461,7 @@ export class ServerClient extends Client {
 
       case "transient":
         // Network error or 5xx: keep the session, do not touch the cookie or the cache
-        if (force) {
+        if (force || this._options.requireVerifiedSession) {
           throw outcome.error;
         }
         return this.authStore.record;

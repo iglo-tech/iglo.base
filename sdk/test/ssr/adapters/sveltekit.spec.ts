@@ -135,10 +135,27 @@ async function run(auth: SvelteKitAuth, path: string, init?: Parameters<typeof m
 }
 
 describe("createSvelteKitAuth", () => {
-  test("throws a TypeError without a superuser client and without readableCookie", () => {
-    expect(() => createSvelteKitAuth({ url: API, sessionCache: createSessionCache() })).toThrow(
-      TypeError,
-    );
+  test("private sessions resume without mounting browser routes", async () => {
+    const auth = createSvelteKitAuth({
+      url: API,
+      sessionCache: createSessionCache(),
+      clock,
+      fetch: iglo().fetch,
+    });
+    for (const path of ["/api/pb/renew", "/api/pb/popup"]) {
+      const result = await run(auth, path, {
+        method: "POST",
+        headers: { origin: APP },
+        cookies: { pb_auth: sessionCookie(authToken(T0 + 3600)) },
+      });
+      expect(await result.response.text()).toBe("app");
+      const locals = result.event.locals as {
+        pb: ServerClient;
+        pbBrowserToken: () => Promise<{ token: string } | null>;
+      };
+      expect(locals.pb.authStore.record?.id).toBe("u1");
+      expect(await locals.pbBrowserToken()).toBeNull();
+    }
   });
 
   test("accepts readableCookie without a superuser client", () => {

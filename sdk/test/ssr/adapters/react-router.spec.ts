@@ -562,3 +562,70 @@ describe("createReactRouterAuth: session", () => {
     expect(getTokenPayload(second.session.server.authStore.token)["id"]).toBe("u2");
   });
 });
+
+describe("server-only", () => {
+  test("defaults to HttpOnly and omits browser routes even with custom paths", async () => {
+    const auth = setup({ readableCookie: false, routes: { renew: "/renew", popup: "/popup" } });
+    for (const path of ["/renew", "/popup", "/api/pb/renew", "/api/pb/popup"]) {
+      const result = await auth.session(request(path, { method: "POST", origin: APP }));
+      if ("response" in result) {
+        throw new Error("a private adapter handled a browser route");
+      }
+      await result.session.server.collection("users").authWithPassword("first@example.com", "pass");
+      const headers = result.headers();
+      const line = cookieLine(headers, "__Host-pb_auth");
+      expect(line).toContain("HttpOnly");
+      expect(line).toContain("Secure");
+      expect(line).toContain("SameSite=Lax");
+      expect(headers.get("cache-control")).toContain("private");
+      expect(await result.session.browserToken()).toBeNull();
+    }
+  });
+
+  test("unset cookie flags and later edits to the options preserve private defaults", async () => {
+    const cookieOptions: NonNullable<AuthOptions["cookieOptions"]> = {
+      httpOnly: undefined,
+      sameSite: undefined,
+    };
+    const auth = setup({ mode: "server-only", readableCookie: false, cookieOptions });
+    const checkCookie = async () => {
+      const result = await auth.session(request("/login", { method: "POST", origin: APP }));
+      if ("response" in result) {
+        throw new Error("expected a session");
+      }
+      await result.session.server.collection("users").authWithPassword("first@example.com", "pass");
+      const line = cookieLine(result.headers(), "__Host-pb_auth");
+      expect(line).toContain("HttpOnly");
+      expect(line).toContain("SameSite=Lax");
+      expect(line).toContain("Secure");
+    };
+    await checkCookie();
+    cookieOptions.httpOnly = false;
+    cookieOptions.secure = false;
+    cookieOptions.sameSite = "none";
+    await checkCookie();
+  });
+
+  test("a failed refresh cannot turn an unverified cookie record into a session", async () => {
+    const auth = setup({
+      mode: "server-only",
+      readableCookie: false,
+      fetch: async () => json(503, {}),
+    });
+    const cookie = sessionCookie("__Host-pb_auth", token("first", 1), "first");
+    await Promise.resolve(
+      expect(auth.session(request("/", { cookie }))).rejects.toMatchObject({ status: 503 }),
+    );
+  });
+
+  test("contradictory privacy settings fail at construction", () => {
+    expect(() => setup({ mode: "server-only" })).toThrow(TypeError);
+    expect(() => setup({ mode: "browser", readableCookie: false })).toThrow(TypeError);
+    expect(() =>
+      setup({ mode: "server-only", readableCookie: false, cookieOptions: { httpOnly: false } }),
+    ).toThrow(TypeError);
+    expect(() => setup({ mode: "server-only", readableCookie: false, csrf: false })).toThrow(
+      TypeError,
+    );
+  });
+});

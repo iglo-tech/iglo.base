@@ -1,6 +1,8 @@
 // js-sdk v0.28.1 src/services/RealtimeService.ts
 import type { Loose } from "@sdk/tools/loose";
 import { ClientResponseError } from "@sdk/ClientResponseError";
+import { FetchEventSource } from "@sdk/services/FetchEventSource";
+import type { RealtimeEventSource } from "@sdk/services/FetchEventSource";
 import { BaseService } from "@sdk/services/BaseService";
 import { normalizeUnknownQueryParams } from "@sdk/tools/options";
 import type { SendOptions } from "@sdk/tools/options";
@@ -17,7 +19,11 @@ export type UnsubscribeFunc = () => Promise<void>;
 export class RealtimeService extends BaseService {
   clientId: string = "";
 
-  private eventSource: EventSource | null = null;
+  /** Override before subscribing to inject a transport. Called again on every reconnect. */
+  eventSourceFactory?: (url: string) => RealtimeEventSource;
+
+  private eventSource: RealtimeEventSource | null = null;
+  private subscriptionRequest?: AbortController;
   private subscriptions: Subscriptions = {};
   private lastSentSubscriptions: Array<string> = [];
   private connectTimeoutId?: ReturnType<typeof setTimeout>;
@@ -170,7 +176,7 @@ export class RealtimeService extends BaseService {
    */
   async unsubscribe(topic?: string): Promise<void> {
     if (!topic) {
-      // remove all subscriptions
+      this.removeAllSubscriptionListeners();
       this.subscriptions = {};
     } else {
       // remove all listeners related to the topic
@@ -278,6 +284,11 @@ export class RealtimeService extends BaseService {
   }
 
   private async submitSubscriptions(): Promise<void> {
+    // Includes cancellation during the handshake and during reconnect backoff.
+    if (!this.hasSubscriptionListeners()) {
+      this.disconnect();
+      return;
+    }
     return new Promise((resolve, reject) => {
       this.pendingSubmits.push({ resolve, reject });
 
@@ -373,11 +384,6 @@ export class RealtimeService extends BaseService {
       return;
     }
 
-    // no subscriptions -> close the SSE connection
-    if (!this.hasSubscriptionListeners()) {
-      return this.disconnect();
-    }
-
     // no change
     if (!this.hasUnsentSubscriptions()) {
       return;
@@ -386,6 +392,7 @@ export class RealtimeService extends BaseService {
     // optimistic update
     this.addAllSubscriptionListeners();
     this.lastSentSubscriptions = this.getNonEmptySubscriptionKeys();
+    this.subscriptionRequest = new AbortController();
 
     return (
       this.client
@@ -396,6 +403,7 @@ export class RealtimeService extends BaseService {
             subscriptions: this.lastSentSubscriptions,
           },
           requestKey: this.getSubscriptionsCancelKey(),
+          signal: this.subscriptionRequest.signal,
         })
         // oxlint-disable-next-line typescript/use-unknown-in-catch-callback-variable -- the rejection value is read as an Error or ClientResponseError; unknown needs a cast that the rule forbids
         .catch((error) => {
@@ -450,6 +458,10 @@ export class RealtimeService extends BaseService {
   }
 
   private initConnect() {
+    if (!this.hasSubscriptionListeners()) {
+      this.disconnect();
+      return;
+    }
     this.disconnect(true);
 
     // Every continuation of this connection (its timeout, its error handlers and its PB_CONNECT
@@ -467,7 +479,17 @@ export class RealtimeService extends BaseService {
       }
     }, this.maxConnectTimeout);
 
-    this.eventSource = new EventSource(this.client.buildURL("/api/realtime"));
+    const url = this.client.buildURL("/api/realtime");
+    try {
+      this.eventSource = this.eventSourceFactory
+        ? this.eventSourceFactory(url)
+        : typeof globalThis.EventSource === "function"
+          ? new globalThis.EventSource(url)
+          : new FetchEventSource(url);
+    } catch (error) {
+      this.connectErrorHandler(error);
+      return;
+    }
 
     this.eventSource.onerror = () => {
       if (isCurrent()) {
@@ -479,8 +501,7 @@ export class RealtimeService extends BaseService {
       if (!isCurrent()) {
         return;
       }
-      const msgEvent = e;
-      this.clientId = msgEvent?.lastEventId;
+      this.clientId = (e as MessageEvent).lastEventId;
       this.lastSentSubscriptions = [];
 
       this.submitSubscriptions()
@@ -608,6 +629,8 @@ export class RealtimeService extends BaseService {
     clearTimeout(this.reconnectTimeoutId);
     this.removeAllSubscriptionListeners();
     this.client.cancelRequest(this.getSubscriptionsCancelKey());
+    this.subscriptionRequest?.abort();
+    this.subscriptionRequest = undefined;
     this.eventSource?.close();
     this.eventSource = null;
     this.clientId = "";

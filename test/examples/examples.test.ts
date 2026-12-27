@@ -37,8 +37,9 @@ const TIMEOUT = 600_000;
 const REDIRECTS = [302, 303, 307, 308];
 
 const MODES = [
-  { name: "session cookie HttpOnly", readable: false },
-  { name: "readable cookie fallback", readable: true },
+  { name: "server-only session", readable: false, browser: false },
+  { name: "session cookie HttpOnly", readable: false, browser: true },
+  { name: "readable cookie fallback", readable: true, browser: true },
 ] as const;
 
 const SERVERS = ["upstream", "iglo"] as const;
@@ -169,7 +170,7 @@ function sessionTokenOf(jar: CookieJar): string {
 
 type ExampleEnv = {
   PB_URL: string;
-  PB_PUBLIC_URL: string;
+  PB_PUBLIC_URL?: string;
   PB_READABLE_COOKIE?: string;
   PB_SUPERUSER_EMAIL?: string;
   PB_SUPERUSER_PASSWORD?: string;
@@ -179,7 +180,8 @@ type ExampleEnv = {
  * The scenario: sign-in, the protected page, revalidation after a password change, the renew
  * route, the CSRF rejection, sign-out, and the OAuth2 redirect flow.
  */
-async function drive(app: RunningApp, pb: PocketBase, readable: boolean): Promise<void> {
+async function drive(app: RunningApp, pb: PocketBase, mode: (typeof MODES)[number]): Promise<void> {
+  const { readable, browser } = mode;
   // signed out
   const jar = new CookieJar();
   const home = await exchange(`${app.url}/`, { jar });
@@ -227,33 +229,45 @@ async function drive(app: RunningApp, pb: PocketBase, readable: boolean): Promis
     expect(res.headers.get("cache-control")).toContain("no-store");
   }
 
-  // the renew route: GET is refused, a foreign origin is refused, the same origin renews
-  const getRenew = await exchange(`${app.url}/api/pb/renew`, { jar });
-  expect(getRenew.status).toBe(405);
-  expect(getRenew.headers.get("allow")).toBe("POST");
-  const foreignRenew = await exchange(`${app.url}/api/pb/renew`, {
-    method: "POST",
-    jar,
-    headers: sameOrigin("http://evil.example"),
-  });
-  expect(foreignRenew.status).toBe(403);
-  const renew = await exchange(`${app.url}/api/pb/renew`, {
-    method: "POST",
-    jar,
-    headers: sameOrigin(app.url),
-  });
-  expect(renew.status).toBe(200);
-  expect(renew.headers.get("cache-control")).toContain("no-store");
-  const renewed = JSON.parse(renew.body) as {
-    token: unknown;
-    record: { email?: string };
-    expiresAt: unknown;
-    serverTime: unknown;
-  };
-  expect(typeof renewed.token).toBe("string");
-  expect(renewed.record.email).toBe(USER.email);
-  expect(typeof renewed.expiresAt).toBe("number");
-  expect(typeof renewed.serverTime).toBe("number");
+  if (!browser) {
+    expect(live.body).not.toContain(pb.url);
+    for (const route of ["renew", "popup"]) {
+      const result = await exchange(`${app.url}/api/pb/${route}`, {
+        jar,
+        method: "POST",
+        headers: sameOrigin(app.url),
+      });
+      expect(result.status).toBe(404);
+    }
+  } else {
+    // the renew route: GET is refused, a foreign origin is refused, the same origin renews
+    const getRenew = await exchange(`${app.url}/api/pb/renew`, { jar });
+    expect(getRenew.status).toBe(405);
+    expect(getRenew.headers.get("allow")).toBe("POST");
+    const foreignRenew = await exchange(`${app.url}/api/pb/renew`, {
+      method: "POST",
+      jar,
+      headers: sameOrigin("http://evil.example"),
+    });
+    expect(foreignRenew.status).toBe(403);
+    const renew = await exchange(`${app.url}/api/pb/renew`, {
+      method: "POST",
+      jar,
+      headers: sameOrigin(app.url),
+    });
+    expect(renew.status).toBe(200);
+    expect(renew.headers.get("cache-control")).toContain("no-store");
+    const renewed = JSON.parse(renew.body) as {
+      token: unknown;
+      record: { email?: string };
+      expiresAt: unknown;
+      serverTime: unknown;
+    };
+    expect(typeof renewed.token).toBe("string");
+    expect(renewed.record.email).toBe(USER.email);
+    expect(typeof renewed.expiresAt).toBe("number");
+    expect(typeof renewed.serverTime).toBe("number");
+  }
 
   // CSRF: a cross-origin POST with the session cookie is refused, and the session survives it
   const crossSite = await exchange(`${app.url}/logout`, {
@@ -387,16 +401,19 @@ for (const app of EXAMPLE_APPS) {
             const pb = await startPocketBase(server, dataDir);
             try {
               await createLiveCollection(pb);
-              const env: ExampleEnv = { PB_URL: pb.url, PB_PUBLIC_URL: pb.url };
+              const env: ExampleEnv = { PB_URL: pb.url };
+              if (mode.browser) {
+                env.PB_PUBLIC_URL = pb.url;
+              }
               if (mode.readable) {
                 env["PB_READABLE_COOKIE"] = "1";
-              } else {
+              } else if (mode.browser) {
                 env["PB_SUPERUSER_EMAIL"] = SUPERUSER.email;
                 env["PB_SUPERUSER_PASSWORD"] = SUPERUSER.password;
               }
               const running = await startApp(app, env);
               try {
-                await drive(running, pb, mode.readable).catch((error: unknown) => {
+                await drive(running, pb, mode).catch((error: unknown) => {
                   throw new Error(
                     `${error instanceof Error ? error.message : String(error)}\n--- ${app.name} output:\n${running.output()}`,
                     { cause: error },

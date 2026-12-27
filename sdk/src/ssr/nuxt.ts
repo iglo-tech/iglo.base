@@ -146,8 +146,7 @@ async function requestOf(event: NuxtEvent, options: ResolvedAdapterOptions): Pro
 }
 
 /**
- * Creates the Nuxt auth. Throws a `TypeError` without a superuser client and without
- * `readableCookie: true` (see `resolveAdapterOptions`).
+ * Creates the Nuxt auth. Defaults to server-only sessions (see `resolveAdapterOptions`).
  */
 export function createNuxtAuth(options: AdapterOptions): NuxtAuth {
   const resolved: ResolvedAdapterOptions = resolveAdapterOptions(options);
