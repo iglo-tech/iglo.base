@@ -26,6 +26,7 @@ import type { App } from "@/app/app";
 import type { Collection } from "@/collections/collection-model";
 import { FieldNameId } from "@/fields/field";
 import { TextField } from "@/fields/text";
+import { isNoRowsError } from "@/db/dbx/rows";
 import { findRecordById } from "@/records/record-query";
 import type { File } from "@/tools/filesystem/file";
 import { randomStringByRegex } from "@/tools/security/random-by-regex";
@@ -35,6 +36,7 @@ export interface UploadTarget {
   collection: Collection;
   // "" for a record whose id is generated
   recordId: string;
+  operation: "create" | "update";
   files: Array<File>;
 }
 
@@ -107,14 +109,28 @@ function targetRecordId(app: App, target: UploadTarget): string | null {
     id = randomStringByRegex(field.autogeneratePattern);
   }
 
-  return field.validatePlainValue(id) === null || recordExists(app, target, id) ? id : null;
+  if (field.validatePlainValue(id) !== null) {
+    return null;
+  }
+
+  if (target.operation === "create") {
+    const exists = recordExists(app, target, id);
+    if (exists !== false) {
+      return null;
+    }
+  }
+
+  return id;
 }
 
-function recordExists(app: App, target: UploadTarget, id: string): boolean {
+function recordExists(app: App, target: UploadTarget, id: string): boolean | null {
   try {
     findRecordById(app, target.collection, id);
     return true;
-  } catch {
+  } catch (error) {
+    if (!isNoRowsError(error)) {
+      return null;
+    }
     return false;
   }
 }

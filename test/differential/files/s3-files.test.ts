@@ -474,6 +474,24 @@ describe("batch", () => {
     await settledBuckets();
   });
 
+  test("a conflicting batch create leaves the existing S3 record files intact", async () => {
+    await createBoth("fsingle", "conflict", [textFile("doc", "protected.txt", "original")]);
+
+    const [res] = await same(
+      "POST",
+      () => "/api/batch",
+      (side) => {
+        const record = side.records.get("conflict") as JsonObject;
+        return batch([post("fsingle", { id: record["id"] })], () => [
+          textFile("requests.0.doc", String(record["doc"]), "replacement"),
+        ])(side);
+      },
+    );
+    expect(res.status).toBe(400);
+    await settledBuckets();
+    expect(await compareBucketsPaired("conflict")).toEqual([]);
+  });
+
   test("an existing record's id is not held to the current id rules", async () => {
     const id = "legacyrecord001";
     await same(

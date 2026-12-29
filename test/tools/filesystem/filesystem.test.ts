@@ -316,6 +316,13 @@ describe("TestFilesystemIsEmptyDir", () => {
       expect(fs().fsys.isEmptyDir(s.dir)).toBe(s.expected);
     });
   }
+
+  test("returns false when listing fails", () => {
+    const dir = createTestDir();
+    const fsys = NewLocal(dir);
+    fsys.close();
+    expect(fsys.isEmptyDir("empty")).toBe(false);
+  });
 });
 
 test("TestFilesystemUploadFile", async () => {

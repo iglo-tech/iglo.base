@@ -63,6 +63,7 @@ import type {
 import { joinErrors, wrapError } from "@/collections/view";
 import { isNotFound } from "@/tools/filesystem/blob/bucket";
 import { File } from "@/tools/filesystem/file";
+import { TextField } from "@/fields/text";
 import { ThumbSizeRegex } from "@/tools/filesystem/filesystem";
 import type { System } from "@/tools/filesystem/filesystem";
 import type { S3System } from "@/tools/filesystem/s3-system";
@@ -91,7 +92,9 @@ import { NotIn } from "@/validation/not-in";
 import { ErrRequired } from "@/validation/required";
 import { Field as StructField, ValidateStruct } from "@/validation/struct";
 import { By } from "@/validation/validation";
+import { Errors } from "@/validation/error";
 import { UploadedFileMimeType, UploadedFileSize } from "@/validators/file";
+import { UniqueId } from "@/validators/db";
 import { isInstance } from "@/tools/types/is-instance";
 
 export const FieldTypeFile = "file";
@@ -602,6 +605,7 @@ export class FileField
     app: InterceptorApp,
     record: InterceptorRecord,
   ): StorageSteps<void> {
+    app.runInTransaction((txApp) => this.validateRecordForFilesOP(txApp, record));
     const fsys = app.newFilesystem();
     try {
       const dir = record.baseFilesPath();
@@ -631,6 +635,8 @@ export class FileField
     if (markedForDelete.length === 0) {
       return;
     }
+
+    this.validateRecordForFilesOP(app, record);
 
     const old: Array<unknown> = markedForDelete;
     const nw: Array<unknown> = this.extractPlainStrings(
@@ -682,9 +688,7 @@ export class FileField
       return;
     }
 
-    if (record.id === "") {
-      throw new Error("uploading files requires the record to have a valid nonempty id");
-    }
+    this.validateRecordForFilesOP(app, record);
 
     const fsys = app.newFilesystem();
     const failed: Array<unknown> = []; // list of upload errors
@@ -760,8 +764,10 @@ export class FileField
       return [[], null]; // nothing to delete
     }
 
-    if (record.id === "") {
-      return [filenames, new Error("the record doesn't have an id")];
+    try {
+      this.validateRecordForFilesOP(app, record);
+    } catch (error) {
+      return [filenames, toError(error)];
     }
 
     let fsys: System | S3System;
@@ -822,6 +828,33 @@ export class FileField
     }
 
     return [[], null];
+  }
+
+  private validateRecordForFilesOP(app: InterceptorApp, record: InterceptorRecord): void {
+    if (!record.isNew()) {
+      return;
+    }
+
+    if (record.id === "") {
+      throw new Errors({
+        id: NewError("validation_missing_id", "The record id is missing."),
+      });
+    }
+
+    const idField = [...record.collection().fields].find((field) => field.getName() === "id");
+    if (!isInstance(TextField, idField)) {
+      throw new Errors({ id: new Error("expect TextField instance for the id field") });
+    }
+
+    const idError = idField.validatePlainValue(record.id);
+    if (idError !== null) {
+      throw new Errors({ id: idError });
+    }
+
+    const uniqueIdError = UniqueId(app.concurrentDB(), record.tableName())(record.id);
+    if (uniqueIdError !== null) {
+      throw new Errors({ id: uniqueIdError });
+    }
   }
 
   // -------------------------------------------------------------------

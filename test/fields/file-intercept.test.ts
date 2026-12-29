@@ -18,6 +18,7 @@ import type { RecordsApp } from "@/records/record-query";
 import { saveRecord, saveRecordSync } from "@/records/record-save";
 import { NewFileFromBytes } from "@/tools/filesystem/file";
 import type { File } from "@/tools/filesystem/file";
+import type { Reader } from "@/tools/filesystem/blob/bucket";
 import { toUniqueStringSlice } from "@/tools/list/list";
 import { marshal } from "@/tools/types/go-json";
 
@@ -228,5 +229,94 @@ describe("TestFileFieldInterceptTx", () => {
 
     // only the last updated files should remain
     checkRecordFiles(app, record, [f3.name, f4.name]);
+  });
+});
+
+describe("TestFileFieldNewRecordFileSafety", () => {
+  let app: TestCollectionsApp;
+  let demo1: Collection;
+
+  beforeAll(() => {
+    app = openTestApp();
+    demo1 = findCollectionByNameOrId(app, "demo1");
+  });
+
+  afterAll(() => {
+    app.cleanup();
+  });
+
+  test("rejects an existing id before touching the existing record files", async () => {
+    const existing = newRecord(demo1);
+    existing.set("text", "existing");
+    existing.set(
+      "file_one",
+      await NewFileFromBytes(new TextEncoder().encode("original"), "same.txt"),
+    );
+    await saveRecord(app, existing);
+
+    const conflicting = newRecord(demo1);
+    conflicting.set("id", existing.id);
+    conflicting.set("text", "conflict");
+    conflicting.set(
+      "file_one",
+      await NewFileFromBytes(new TextEncoder().encode("replacement"), "same.txt"),
+    );
+
+    expectValidationErrors(await errorOfAsync(saveRecord(app, conflicting)), ["id"]);
+    const storedName = existing.getString("file_one");
+    checkRecordFiles(app, existing, [storedName]);
+
+    const fsys = app.filesystem.newFilesystem();
+    try {
+      const reader = fsys.getReader(existing.baseFilesPath() + "/" + storedName) as Reader;
+      const bytes = new Uint8Array(reader.size);
+      reader.read(bytes);
+      expect(new TextDecoder().decode(bytes)).toBe("original");
+      reader.close();
+    } finally {
+      fsys.close();
+    }
+  });
+
+  test("creates a record with multiple file fields", async () => {
+    const record = newRecord(demo1);
+    record.set("text", "multiple files");
+    record.set("file_one", await NewFileFromBytes(content, "single.txt"));
+    record.set("file_many", [
+      await NewFileFromBytes(content, "many1.txt"),
+      await NewFileFromBytes(content, "many2.txt"),
+    ]);
+
+    expect(await errorOfAsync(saveRecord(app, record))).toBeNull();
+    checkRecordFiles(app, record, [
+      record.getString("file_one"),
+      ...toUniqueStringSlice(record.getRaw("file_many")),
+    ]);
+  });
+
+  test("rejects an invalid id before upload", async () => {
+    const record = newRecord(demo1);
+    record.set("id", "bad/id");
+    record.set("text", "invalid id");
+    record.set("file_one", await NewFileFromBytes(content, "invalid.txt"));
+
+    expect(await errorOfAsync(saveRecord(app, record))).not.toBeNull();
+    checkRecordFiles(app, record, []);
+  });
+
+  test("rejects a missing id before upload", async () => {
+    const idField = demo1.fields.getByName("id") as TextField;
+    const autogeneratePattern = idField.autogeneratePattern;
+    idField.autogeneratePattern = "";
+    try {
+      const record = newRecord(demo1);
+      record.set("text", "missing id");
+      record.set("file_one", await NewFileFromBytes(content, "missing-id.txt"));
+
+      expect(await errorOfAsync(saveRecord(app, record))).not.toBeNull();
+      checkRecordFiles(app, record, []);
+    } finally {
+      idField.autogeneratePattern = autogeneratePattern;
+    }
   });
 });
