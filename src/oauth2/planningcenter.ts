@@ -1,6 +1,6 @@
 // Upstream: tools/auth/planningcenter.go
 
-import { AuthUser, BaseProvider, expiryOf } from "@/oauth2/base-provider";
+import { AuthUser, BaseProvider, expiryOf, toUsername } from "@/oauth2/base-provider";
 import { decodeFields, decodeNested, decodeRawUser } from "@/oauth2/user-fields";
 import type { Token } from "@/oauth2/token";
 import { anyType, stringType } from "@/tools/types/go-json";
@@ -49,6 +49,7 @@ export class Planningcenter extends BaseProvider {
     return new AuthUser({
       id: body.id,
       name: attributes.name,
+      username: toUsername(attributes.name),
       avatarURL: attributes.avatar,
       rawUser,
       accessToken: token.accessToken,

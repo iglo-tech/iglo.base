@@ -4,7 +4,7 @@
 // The id_token's email claims are read without a signature check, as
 // upstream does: the token comes from the direct TLS exchange with the provider.
 
-import { AuthUser, BaseProvider, expiryOf } from "@/oauth2/base-provider";
+import { AuthUser, BaseProvider, expiryOf, toUsername } from "@/oauth2/base-provider";
 import { idTokenLeewaySeconds } from "@/oauth2/oidc";
 import type { Token } from "@/oauth2/token";
 import { decodeFields, decodeRawUser } from "@/oauth2/user-fields";
@@ -59,6 +59,7 @@ export class Microsoft extends BaseProvider {
     const user = new AuthUser({
       id: extracted.id,
       name: extracted.displayName,
+      username: toUsername(extracted.displayName),
       rawUser,
       accessToken: token.accessToken,
       refreshToken: token.refreshToken,

@@ -2,7 +2,7 @@
 //
 // The endpoints are golang.org/x/oauth2/spotify's Endpoint.
 
-import { AuthUser, BaseProvider, expiryOf } from "@/oauth2/base-provider";
+import { AuthUser, BaseProvider, expiryOf, toUsername } from "@/oauth2/base-provider";
 import { decodeFields, decodeNestedList, decodeRawUser } from "@/oauth2/user-fields";
 import type { Token } from "@/oauth2/token";
 import { anyType, stringType } from "@/tools/types/go-json";
@@ -37,6 +37,7 @@ export class Spotify extends BaseProvider {
     const user = new AuthUser({
       id: extracted.id,
       name: extracted.display_name,
+      username: toUsername(extracted.display_name),
       rawUser,
       accessToken: token.accessToken,
       refreshToken: token.refreshToken,
