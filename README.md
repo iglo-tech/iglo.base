@@ -65,46 +65,45 @@ The image holds only the release executable. Data lives in `/pb_data`, migration
 
 ## Performance
 
-iglo.base is fast. With one client, every common request finishes in 0.4 ms to 3.5 ms, most of them sooner than on PocketBase. Both servers were measured on the same machine with the same data.
+With one client, common requests take 0.5 ms to 3.1 ms, and lists are more than twice as fast as on PocketBase. With many clients at once, PocketBase answers simple requests faster, because it uses all CPU cores and iglo.base handles requests on one. Both servers were measured on the same 6-core machine with the same data: iglo.base compiled ahead of time with Bun 1.5.0, and PocketBase v0.42.3.
 
 **Median response time** (lower is better; the faster server in bold):
 
 | Request | 1 client: iglo.base | 1 client: PocketBase | 10 clients: iglo.base | 10 clients: PocketBase | 50 clients: iglo.base | 50 clients: PocketBase |
 |---|---|---|---|---|---|---|
-| Filter and sort | **3.48 ms** | 6.00 ms | **11.56 ms** | 20.93 ms | **70.10 ms** | 133.48 ms |
-| List 30 records | **1.09 ms** | 1.57 ms | **4.95 ms** | 5.57 ms | 28.66 ms | **19.77 ms** |
-| Expand a relation | **2.36 ms** | 2.90 ms | **13.07 ms** | 13.25 ms | 71.00 ms | **44.22 ms** |
-| View one record | 0.39 ms | 0.39 ms | **2.03 ms** | 2.33 ms | 8.99 ms | **6.58 ms** |
-| Create a record | 0.75 ms | **0.66 ms** | 5.81 ms | **3.00 ms** | 27.03 ms | **14.48 ms** |
+| Filter and sort | **3.14 ms** | 8.05 ms | **6.08 ms** | 11.49 ms | **31.26 ms** | 63.71 ms |
+| List 30 records | **0.93 ms** | 2.08 ms | 3.11 ms | **3.03 ms** | 18.00 ms | **10.39 ms** |
+| Expand a relation | **1.86 ms** | 4.21 ms | 9.51 ms | **5.45 ms** | 51.40 ms | **20.66 ms** |
+| View one record | 0.53 ms | **0.42 ms** | 1.30 ms | **0.55 ms** | 6.71 ms | **2.16 ms** |
+| Create a record | **0.55 ms** | 0.73 ms | 3.41 ms | **1.53 ms** | 18.70 ms | **7.08 ms** |
 
 **Slowest 5% of requests with 50 clients** (the 95th percentile; lower is better):
 
 | Request | iglo.base | PocketBase |
 |---|---|---|
-| Filter and sort | **147.33 ms** | 241.03 ms |
-| List 30 records | **49.68 ms** | 82.87 ms |
-| Expand a relation | **102.92 ms** | 163.75 ms |
-| View one record | **18.28 ms** | 27.72 ms |
-| Create a record | **45.91 ms** | 52.06 ms |
+| Filter and sort | **39.08 ms** | 84.45 ms |
+| List 30 records | **22.12 ms** | 50.51 ms |
+| Expand a relation | **67.97 ms** | 72.53 ms |
+| View one record | 10.29 ms | **7.49 ms** |
+| Create a record | **29.84 ms** | 42.56 ms |
 
-- **Filtered and sorted lists are almost 2 times as fast at every load**, and serve 607 requests/s against 356 with 50 clients.
-- **Plain lists serve 56% more requests/s with one client:** 807 against 517.
-- **Response times are steadier.** With 50 clients, the slowest 5% of every request type finish sooner than on PocketBase.
-- **PocketBase's typical response is quicker for simple requests under heavy load.** With 50 clients hitting one server at once, the median list, expand, view and create are faster on PocketBase. iglo.base handles requests on one CPU core, while PocketBase spreads them over all cores. Even then iglo.base serves about 5,000 views/s and 1,700 creates/s.
-- **It starts in 117 ms to 153 ms** on a database with 10,500 records (PocketBase: 29 ms to 38 ms).
+- **Filtered and sorted lists are about twice as fast at every load**, and serve 1,559 requests/s against 763 with 50 clients.
+- **PocketBase handles more simple requests under heavy load.** With 50 clients it serves 16,416 views/s and 4,248 creates/s; iglo.base serves 7,262 and 2,505.
+- **iglo.base's response times are steadier.** With 50 clients, the slowest 5% finish sooner than on PocketBase for every request type except viewing one record.
+- **It starts in about 60 ms** on a database with 10,500 records (PocketBase: 41 ms to 60 ms).
 
 **Memory** (RSS, lower is better):
 
 | Situation | iglo.base | PocketBase |
 |---|---|---|
-| Just started, idle | 74 MiB | **35 MiB** |
-| After the 50-client benchmark above | **171 MiB to 199 MiB** | 178 MiB to 389 MiB |
-| Per open realtime connection (1,000 connections) | **12 KiB** | 50 KiB |
-| Peak during a 60 s request burst that writes about 1 million log entries | **163 MiB** | 1,299 MiB |
+| Just started, idle | 56 MiB | **30 MiB** |
+| After the benchmark above | **130 MiB to 139 MiB** | 707 MiB to 795 MiB |
+| Per open realtime connection (1,000 connections) | **18 KiB** | 56 KiB |
+| Peak in a run with a 60 s request burst, request logs on | **175 MiB** | 5,294 MiB |
 
-iglo.base starts with more memory, for the Bun runtime and its four database read workers, and then grows less under load.
+iglo.base starts with more memory, for the Bun runtime and its four database read workers, and then grows less under load. PocketBase also served more requests in the benchmark and in the burst run, about 2.4 times as many in the latter.
 
-The method and every measurement are in [docs/perf](docs/perf/P.3-second-pass.md), with the memory runs in [M7.1a](docs/perf/M7.1a-profile.md), [M5.1](docs/perf/M5.1-realtime.md) and [M5.5](docs/perf/M5.5-logs.md).
+The method, the limits and every measurement are in [docs/perf/aot.md](docs/perf/aot.md).
 
 ## Moving from PocketBase
 
