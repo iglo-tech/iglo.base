@@ -126,12 +126,9 @@ function expandFetch(m: Membrane, fn: unknown): ExpandFetchSyncFunc | null {
       `could not convert function call parameter 2: could not convert ${String(fn)} to core.ExpandFetchFunc`,
     );
   }
-  return (relCollection, relIds) => {
+  return (relField, relIds) => {
     // oxlint-disable-next-line quality/no-unknown-returns -- a migration file's function returns a value of any JS type, which is converted by toHost
-    const result = (fn as (...args: Array<unknown>) => unknown)(
-      m.toVm(relCollection),
-      m.toVm(relIds),
-    );
+    const result = (fn as (...args: Array<unknown>) => unknown)(m.toVm(relField), m.toVm(relIds));
     if (result === undefined || result === null) {
       return [];
     }
