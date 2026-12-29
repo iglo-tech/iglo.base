@@ -4,7 +4,7 @@
 // upstream's tests.NewTestApp does, and validates with validateCollection
 // (app.Validate → onCollectionValidate).
 
-import { describe } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import {
   Collection,
@@ -763,6 +763,15 @@ const scenarios: Array<Scenario> = [
     expectedErrors: ["fields"],
   },
   {
+    name: "with reserved auth only field name (tokenKeyChanged)",
+    collection: () => {
+      const c = newAuthCollection("new_auth");
+      c.fields.add(new TextField({ name: "tokenKeyChanged" }));
+      return c;
+    },
+    expectedErrors: ["fields"],
+  },
+  {
     name: "with invalid password auth field options (1)",
     collection: () => {
       const c = newAuthCollection("new_auth");
@@ -859,4 +868,21 @@ describe("TestCollectionValidate", () => {
       }
     });
   }
+});
+
+describe("checkMinFields auth field order", () => {
+  test("reports the missing tokenKey before the missing password", () => {
+    const app = openTestApp();
+    try {
+      const collection = newAuthCollection("new_auth");
+      collection.fields.removeByName("tokenKey");
+      collection.fields.removeByName("password");
+
+      const result = validateCollection(app, collection);
+
+      expect(result?.message).toBe(`fields: System "tokenKey" field is required..`);
+    } finally {
+      app.cleanup();
+    }
+  });
 });

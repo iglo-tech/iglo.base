@@ -17,7 +17,7 @@ import { deleteExpiredOTPs } from "@/records/otp-query";
 import { DateTime } from "@/tools/types/datetime";
 
 export function registerCrons(app: App): void {
-  app.cron.add("__pbDBOptimize__", "0 0 * * *", () => {
+  app.cron.add("__pbDBOptimize__", "0 */12 * * *", () => {
     // a checkpoint that a reader holds up is no error: SQLite reports it in
     // the pragma's result row, which upstream ignores too
     try {
@@ -36,10 +36,21 @@ export function registerCrons(app: App): void {
       });
     }
 
+    // the default mask 0xfffe + 0x10000 to check all tables, not just recently queried ones
     try {
-      app.databases.nonconcurrentDB().newQuery("PRAGMA optimize").execute();
+      app.databases.nonconcurrentDB().newQuery("PRAGMA optimize=0x1fffe").execute();
     } catch (error) {
-      app.logger.warn("Failed to run periodic PRAGMA optimize", { error: driverError(error) });
+      app.logger.warn("Failed to run periodic PRAGMA optimize for the main DB", {
+        error: driverError(error),
+      });
+    }
+
+    try {
+      app.databases.auxNonconcurrentDB().newQuery("PRAGMA optimize=0x1fffe").execute();
+    } catch (error) {
+      app.logger.warn("Failed to run periodic PRAGMA optimize for the auxiliary DB", {
+        error: driverError(error),
+      });
     }
   });
 
