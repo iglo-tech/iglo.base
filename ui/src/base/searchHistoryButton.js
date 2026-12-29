@@ -24,7 +24,7 @@ window.app.components.searchHistoryButton = function(propsArg = {}) {
         inert: undefined,
         value: undefined,
         historyKey: "default",
-        max: 15,
+        max: 30,
         openInNewTabParam: "filter",
         btnClassName: "btn sm pill secondary transparent p-r-5",
         onselect: function(val) {},

@@ -43,6 +43,7 @@ export class LocalAuthStore extends BaseAuthStore {
    * @deprecated use `record` instead.
    */
   override get model(): AuthRecord {
+    console.warn("Please replace pb.authStore.model with pb.authStore.record");
     return this.record;
   }
 

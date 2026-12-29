@@ -28,6 +28,7 @@ export class SuperuserClient extends Client {
     // The superuser session is renewed or re-created by this client; a 401 from one request
     // does not clear it (docs/design/13-ssr.md).
     this.autoClearAuthStore(false);
+    this.autoAuthRefresh(false);
   }
 
   /** iglo.base's clock in milliseconds, as the last response's `Date` header read it. */

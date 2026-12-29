@@ -16,7 +16,7 @@ import { SQLService } from "@sdk/services/SQLService";
 import { BatchService } from "@sdk/services/BatchService";
 import type { RecordModel } from "@sdk/tools/dtos";
 import { normalizeUnknownQueryParams, serializeQueryParams } from "@sdk/tools/options";
-import type { SendOptions, FileOptions } from "@sdk/tools/options";
+import type { SendOptions, FileOptions, RecordOptions } from "@sdk/tools/options";
 import { isFormData, convertToFormDataIfNeeded } from "@sdk/tools/formdata";
 
 // @todo remove after upgrading the Node.js dev setup
@@ -49,6 +49,7 @@ export default class Client {
    * @deprecated Please replace with baseURL.
    */
   get baseUrl(): string {
+    console.warn("Deprecated: replace pb.baseUrl with pb.baseURL");
     return this.baseURL;
   }
 
@@ -57,6 +58,7 @@ export default class Client {
    * @deprecated Please replace with baseURL.
    */
   set baseUrl(v: string) {
+    console.warn("Deprecated: replace pb.baseUrl with pb.baseURL");
     this.baseURL = v;
   }
 
@@ -122,7 +124,52 @@ export default class Client {
   /**
    * A replaceable instance of the local auth store service.
    */
-  authStore: BaseAuthStore;
+  private _authStore!: BaseAuthStore;
+
+  get authStore(): BaseAuthStore {
+    return this._authStore;
+  }
+
+  set authStore(store: BaseAuthStore) {
+    this._authStore = store;
+
+    if (store.token && !store.isValid) {
+      store.clear();
+    }
+
+    this.autoAuthRefreshOnChangeRemoveFunc?.();
+    this.autoAuthRefreshOnChangeRemoveFunc = store.onChange(() => {
+      clearTimeout(this.autoAuthRefreshTimeoutId);
+      this.autoAuthRefreshTimeoutId = undefined;
+
+      if (this.enableRealtimeAuthChange && this.realtime?.isConnected) {
+        this.realtime?.reconnect().catch(() => {});
+      }
+
+      if (!this.enableAutoAuthRefresh || !store.isValid) {
+        return;
+      }
+
+      const payload = store.tokenPayload;
+      if (
+        typeof payload.exp !== "number" ||
+        payload.refreshable === false ||
+        !payload.collectionId
+      ) {
+        return;
+      }
+
+      const remaining = Math.min(payload.exp * 1000 - Date.now(), 2_147_483_647);
+      this.autoAuthRefreshTimeoutId = setTimeout(
+        () => {
+          void this.collection(payload.collectionId as string)
+            .authRefresh(this.autoAuthRefreshOptions)
+            .catch(() => {});
+        },
+        Math.max(0, remaining - 6000),
+      );
+    }, true);
+  }
 
   /**
    * An instance of the service that handles the **Settings APIs**.
@@ -173,6 +220,11 @@ export default class Client {
   private recordServices: { [key: string]: RecordService } = {};
   private enableAutoCancellation: boolean = true;
   private enableAutoClearAuthStore: boolean = true;
+  private enableAutoAuthRefresh: boolean = true;
+  protected enableRealtimeAuthChange: boolean = true;
+  private autoAuthRefreshTimeoutId?: ReturnType<typeof setTimeout>;
+  private autoAuthRefreshOptions: RecordOptions = {};
+  private autoAuthRefreshOnChangeRemoveFunc?: () => void;
 
   constructor(baseURL = "/", authStore?: BaseAuthStore | null, lang = "en-US") {
     this.baseURL = baseURL;
@@ -205,6 +257,7 @@ export default class Client {
    * collection named "_superusers", aka. you can use directly collection("_superusers").
    */
   get admins(): RecordService {
+    console.warn("Deprecated: replace pb.admins with pb.collection('_superusers')");
     return this.collection("_superusers");
   }
 
@@ -245,6 +298,36 @@ export default class Client {
   autoCancellation(enable: boolean): Client {
     this.enableAutoCancellation = !!enable;
 
+    return this;
+  }
+
+  /** Automatically refreshes a valid, refreshable auth token 6 seconds before it expires. */
+  autoAuthRefresh(enable = true): Client {
+    this.enableAutoAuthRefresh = !!enable;
+    clearTimeout(this.autoAuthRefreshTimeoutId);
+    this.autoAuthRefreshTimeoutId = undefined;
+    if (!this.enableAutoAuthRefresh) {
+      return this;
+    } else {
+      const store = this.authStore;
+      const payload = store.tokenPayload;
+      if (
+        store.isValid &&
+        typeof payload.exp === "number" &&
+        payload.refreshable !== false &&
+        payload.collectionId
+      ) {
+        const remaining = Math.min(payload.exp * 1000 - Date.now(), 2_147_483_647);
+        this.autoAuthRefreshTimeoutId = setTimeout(
+          () => {
+            void this.collection(payload.collectionId as string)
+              .authRefresh(this.autoAuthRefreshOptions)
+              .catch(() => {});
+          },
+          Math.max(0, remaining - 6000),
+        );
+      }
+    }
     return this;
   }
 
@@ -529,8 +612,10 @@ export default class Client {
     options.query = Object.assign({}, options.params, options.query);
     if (options.requestKey === undefined) {
       if (options.$autoCancel === false || options.query.$autoCancel === false) {
+        console.warn("`$autoCancel:false` is deprecated, please replace it with `requestKey:null`");
         options.requestKey = null;
       } else if (options.$cancelKey || options.query.$cancelKey) {
+        console.warn("`$cancelKey` is deprecated, please replace it with `requestKey`");
         options.requestKey = options.$cancelKey || (options.query.$cancelKey as string | undefined);
       }
     }

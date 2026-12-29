@@ -44,6 +44,7 @@ class PrivateClient extends Client {
     }
     this.#fetch = options.fetch;
     this.autoCancellation(false);
+    this.autoAuthRefresh(false);
   }
 
   override send<T = Loose>(path: string, options: SendOptions): Promise<T> {

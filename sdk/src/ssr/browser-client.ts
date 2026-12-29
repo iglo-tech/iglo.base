@@ -153,6 +153,8 @@ export class BrowserClient extends Client {
 
   constructor(options: CreateBrowserClientOptions) {
     super(options.url, new BaseAuthStore(), options.lang ?? "en-US");
+    this.enableRealtimeAuthChange = false;
+    this.autoAuthRefresh(false);
     this._options = options;
     this._clock = options.clock ?? Date.now;
     this._timers = options.timers ?? defaultTimers;

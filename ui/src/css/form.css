@@ -226,6 +226,7 @@ button {
     &.lg {
         min-height: var(--lgBtnHeight);
         font-size: var(--lgFontSize);
+        line-height: 1.2;
         i {
             font-size: 1.4em;
         }

@@ -4,10 +4,12 @@ import type { SerializeOptions } from "@sdk/tools/cookie";
 import { isTokenExpired, getTokenPayload } from "@sdk/tools/jwt";
 import type { RecordModel } from "@sdk/tools/dtos";
 import type { JsonObject } from "@sdk/tools/json";
+import type { LooseObject } from "@sdk/tools/loose";
 
 export type AuthRecord = RecordModel | null;
 
-export type AuthModel = AuthRecord; // for backward compatibility
+/** @deprecated Please use AuthRecord instead. */
+export type AuthModel = AuthRecord;
 
 export type OnStoreChangeFunc = (token: string, record: AuthRecord) => void;
 
@@ -46,6 +48,7 @@ export class BaseAuthStore {
    * @deprecated use `record` instead.
    */
   get model(): AuthRecord {
+    console.warn("Please replace pb.authStore.model with pb.authStore.record");
     return this.baseModel;
   }
 
@@ -54,6 +57,11 @@ export class BaseAuthStore {
    */
   get isValid(): boolean {
     return !isTokenExpired(this.token);
+  }
+
+  /** Decoded JWT payload, without signature verification. */
+  get tokenPayload(): LooseObject {
+    return getTokenPayload(this.token);
   }
 
   /**
