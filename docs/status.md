@@ -4,7 +4,7 @@ Kept by the chief of staff ([runbook](chief-of-staff.md)). Tasks are defined in 
 
 Updated: 2026-12-31
 
-Next release: server v2.1.0 with SDK 1.3.0, the PocketBase v0.44.0 baseline ([D49](design/10-decisions.md#d49-baseline-moved-from-v0423-to-v0440)). The server ports are merged (#141, #142, #144, #145, #146). So are SDK v0.30.0 and the v0.44.0 dashboard ([#143](https://github.com/iglo-tech/iglo.base/pull/143)). Open: the baseline move, which also bumps the SDK to 1.3.0. Merging it publishes the SDK to npm.
+Next release: server v2.1.0 with SDK 1.3.0, the PocketBase v0.44.0 baseline ([D49](design/10-decisions.md#d49-baseline-moved-from-v0423-to-v0440)). The server ports are merged (#141, #142, #144, #145, #146). So are SDK v0.30.0 and the v0.44.0 dashboard ([#143](https://github.com/iglo-tech/iglo.base/pull/143)). Open: the baseline move ([#147](https://github.com/iglo-tech/iglo.base/pull/147)), which also bumps the SDK to 1.3.0. Merging it publishes the SDK to npm.
 
 Unreleased work includes [server-managed OAuth2](https://github.com/iglo-tech/iglo.base/pull/121), [signed webhooks](https://github.com/iglo-tech/iglo.base/pull/122) and [combined migration fixtures](https://github.com/iglo-tech/iglo.base/pull/123). Also unreleased: the popup relay is off when every OAuth2 collection is managed (D47, [#132](https://github.com/iglo-tech/iglo.base/pull/132)), and new collections are superuser-only with public rules flagged (D48). The [cutover checklist](oauth-migration-cutover.md) covers grant history, legacy account reconciliation and registration retries. The fixtures use synthetic accounts only. Production migrations, releases and SDK publication are separate work.
 

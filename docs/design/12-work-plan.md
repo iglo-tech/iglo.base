@@ -260,7 +260,7 @@ The reference moves from PocketBase v0.42.3 to v0.44.0 and the SDK reference to 
 | [#144](https://github.com/iglo-tech/iglo.base/pull/144) | Expand of hidden relations, JOIN aliases |
 | [#145](https://github.com/iglo-tech/iglo.base/pull/145) | `tokenKeyChanged`, realtime filters of superusers, optimize job twice a day |
 | [#146](https://github.com/iglo-tech/iglo.base/pull/146) | OAuth2 redirect confirmation |
-| Baseline | v0.44.0 in the reference lock, the remaining migration binding changes, tests and docs |
+| [#147](https://github.com/iglo-tech/iglo.base/pull/147) | v0.44.0 in the reference lock, the remaining migration binding changes, tests and docs |
 
 ### Lint (owner request 2026-11-21)
 
