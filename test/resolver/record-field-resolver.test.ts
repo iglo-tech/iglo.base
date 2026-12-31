@@ -14,10 +14,13 @@ import { isInstance } from "@/tools/types/is-instance";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { RequestInfo } from "@/app/event-request";
+import { newBaseCollection } from "@/collections/collection-model";
 import { findCollectionByNameOrId } from "@/collections/collection-query";
+import { saveCollection } from "@/collections/collection-save";
 import { Float64 } from "@/db/dbx/query";
 import type { Params } from "@/db/dbx/query";
 import { FieldNameEmail } from "@/fields/field";
+import { RelationField } from "@/fields/relation";
 import type { Record } from "@/records/record-model";
 import { findRecordById, recordQuery } from "@/records/record-query";
 import { newRecordFieldResolver } from "@/resolver/record-field-resolver";
@@ -29,9 +32,35 @@ import { openTestApp } from "@test/collections/app";
 import type { TestCollectionsApp } from "@test/collections/app";
 
 // regexp.QuoteMeta, then TEST as \w+
-function expectPatternRegex(expectPattern: string): RegExp {
-  const quoted = expectPattern.replaceAll(/[\\.+*?()|[\]{}^$]/g, String.raw`\$&`);
+function expectPatternRegex(expectPattern: string, updateAliases = true): RegExp {
+  const updated = updateAliases ? updateAliasDelimiters(expectPattern) : expectPattern;
+  const quoted = updated.replaceAll(/[\\.+*?()|[\]{}^$]/g, String.raw`\$&`);
   return new RegExp("^" + quoted.replaceAll("TEST", String.raw`\w+`) + "$");
+}
+
+function updateAlias(alias: string): string {
+  if (alias.startsWith("__collection_alias_")) {
+    return alias.replaceAll("__collection_alias_", "__collection_alias-");
+  }
+  return alias
+    .replaceAll("__collection_", "__collection-")
+    .replaceAll("__auth_", "__auth-")
+    .replaceAll("__mm_", "__mm-")
+    .replaceAll("__je_", "__je-")
+    .replaceAll("__dataEach_je_", "__dataEach_je-")
+    .replaceAll("__data_", "__data-")
+    .replaceAll(
+      /_(demo4_via_rel_one_cascade|demo4_via_rel_one_unique|demo4_via_rel_many_cascade|demo4_via_rel_many_unique|demo4_via_rel_many_no_cascade_required|demo1_via_rel_many|demo1_view1_via_rel_one|view1_via_rel_one|self_rel_one|self_rel_many|rel_one_cascade|rel_one_no_cascade_required|rel_many_no_cascade_required|rel_many_cascade|rel_many_unique|rel_one_unique|file_one|file_many|rel_many|rel_one|select_one|select_many|rel)(?=_|$)/g,
+      "-$1",
+    )
+    .replaceAll(/_je$/g, "-je");
+}
+
+function updateAliasDelimiters(value: string): string {
+  return value
+    .replaceAll(/`([^`]+)`/g, (_match, alias: string) => `\`${updateAlias(alias)}\``)
+    .replaceAll(/\[\[([\w-]+)\./g, (_match, alias: string) => `[[${updateAlias(alias)}.`)
+    .replaceAll(/\{\{([\w-]+)\}\}/g, (_match, alias: string) => `{{${updateAlias(alias)}}}`);
 }
 
 // a bound value as Go would hold it (Float64 is a Go float64)
@@ -100,6 +129,7 @@ interface UpdateQueryScenario {
   rule: string;
   allowHiddenFields: boolean;
   expectQuery: string;
+  expectCurrentAliases?: boolean;
 }
 
 const updateQueryScenarios: Array<UpdateQueryScenario> = [
@@ -599,6 +629,15 @@ const updateQueryScenarios: Array<UpdateQueryScenario> = [
     expectQuery:
       "SELECT DISTINCT `demo5`.* FROM `demo5` LEFT JOIN json_each(CASE WHEN iif(json_valid([[demo5.rel_many]]), json_type([[demo5.rel_many]])='array', FALSE) THEN [[demo5.rel_many]] ELSE json_array([[demo5.rel_many]]) END) `__je_demo5_rel_many` LEFT JOIN `demo4` `demo5_rel_many` ON [[demo5_rel_many.id]] = [[__je_demo5_rel_many.value]] WHERE (((strftime({:TEST},[[demo5_rel_many.created]]) = 1) AND (NOT EXISTS (SELECT 1 FROM (SELECT strftime({:TEST},[[__mm_demo5_rel_many.created]]) as [[multiMatchValue]] FROM `demo5` `__mm_demo5` LEFT JOIN json_each(CASE WHEN iif(json_valid([[__mm_demo5.rel_many]]), json_type([[__mm_demo5.rel_many]])='array', FALSE) THEN [[__mm_demo5.rel_many]] ELSE json_array([[__mm_demo5.rel_many]]) END) `__mm_demo5_rel_many_je` LEFT JOIN `demo4` `__mm_demo5_rel_many` ON [[__mm_demo5_rel_many.id]] = [[__mm_demo5_rel_many_je.value]] WHERE `__mm_demo5`.`id` = `demo5`.`id`) {{__smTEST}} WHERE NOT ([[__smTEST.multiMatchValue]] = 1)))))",
   },
+  {
+    name: "joins collision check",
+    collectionIdOrName: "collisionTest",
+    rule: "demo1.rel_one.email = demo1_rel_one.email",
+    allowHiddenFields: true,
+    expectQuery:
+      "SELECT DISTINCT `collisionTest`.* FROM `collisionTest` LEFT JOIN `demo1` `collisionTest-demo1` ON [[collisionTest-demo1.id]] = [[collisionTest.demo1]] LEFT JOIN `demo1` `collisionTest-demo1-rel_one` ON [[collisionTest-demo1-rel_one.id]] = [[collisionTest-demo1.rel_one]] LEFT JOIN `users` `collisionTest-demo1_rel_one` ON [[collisionTest-demo1_rel_one.id]] = [[collisionTest.demo1_rel_one]] WHERE COALESCE([[collisionTest-demo1-rel_one.email]], '') = COALESCE([[collisionTest-demo1_rel_one.email]], '')",
+    expectCurrentAliases: true,
+  },
 ];
 
 describe("TestRecordFieldResolverUpdateQuery", () => {
@@ -607,6 +646,13 @@ describe("TestRecordFieldResolverUpdateQuery", () => {
 
   beforeAll(() => {
     app = openTestApp();
+
+    const demo1 = findCollectionByNameOrId(app, "demo1");
+    const users = findCollectionByNameOrId(app, "users");
+    const collisionTest = newBaseCollection("collisionTest");
+    collisionTest.fields.add(new RelationField({ name: "demo1", collectionId: demo1.id }));
+    collisionTest.fields.add(new RelationField({ name: "demo1_rel_one", collectionId: users.id }));
+    saveCollection(app, collisionTest);
 
     const authRecord = findRecordById(app, "users", "4q1xlclmfloku33");
 
@@ -679,7 +725,7 @@ describe("TestRecordFieldResolverUpdateQuery", () => {
       const built = query.andWhere(expr ?? null).build();
       const rawQuery = built.sql();
 
-      expect(rawQuery).toMatch(expectPatternRegex(s.expectQuery));
+      expect(rawQuery).toMatch(expectPatternRegex(s.expectQuery, !s.expectCurrentAliases));
 
       // every placeholder is bound
       const used = new Set([...rawQuery.matchAll(/\{:(\w+)\}/g)].map((m) => m[1] as string));
@@ -820,7 +866,7 @@ describe("TestRecordFieldResolverResolveCollectionFields", () => {
         return;
       }
 
-      expect(result?.identifier).toBe(expectName);
+      expect(result?.identifier).toBe(updateAliasDelimiters(expectName));
 
       // params should be empty for non @request fields
       expect(Object.keys(result?.params ?? {}).length).toBe(0);

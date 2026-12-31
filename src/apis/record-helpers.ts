@@ -32,6 +32,7 @@ import { findOTPById } from "@/records/otp-query";
 import { deleteRecordSync } from "@/records/record-save";
 import { findMFAById } from "@/records/mfa-query";
 import type { Record } from "@/records/record-model";
+import { findCachedCollectionByNameOrId } from "@/collections/collection-query";
 import { recordQuery, recordsTarget } from "@/records/record-query";
 import type { RecordsApp } from "@/records/record-query";
 import { canAccessRecordAsync } from "@/records/record-query-filter";
@@ -39,6 +40,7 @@ import { expandRecords } from "@/records/record-query-expand";
 import type { ExpandFetchFunc, ExpandFetchSyncFunc } from "@/records/record-query-expand";
 import { isNoRows } from "@/records/record-save";
 import { newAuthToken } from "@/records/record-tokens";
+import type { RelationField } from "@/fields/relation";
 import { newRecordFieldResolver } from "@/resolver/record-field-resolver";
 import { ApiError, errorsAs, newForbiddenError, newInternalServerError } from "@/server/error";
 import type { HandlerResult } from "@/server/handler";
@@ -471,13 +473,10 @@ async function defaultEnrichRecords(
 export function expandFetch(app: App, originalRequestInfo: RequestInfo): ExpandFetchFunc {
   const requestInfoPtr = expandRequestInfo(originalRequestInfo);
 
-  return async (relCollection, relIds) => {
-    const records = await expandFetchQuery(
-      app,
-      relCollection,
-      relIds,
-      requestInfoPtr,
-    ).allAsync<Record>(recordsTarget);
+  return async (relField, relIds) => {
+    const records = await expandFetchQuery(app, relField, relIds, requestInfoPtr).allAsync<Record>(
+      recordsTarget,
+    );
 
     try {
       await autoResolveRecordsFlags(app, records, requestInfoPtr);
@@ -496,8 +495,8 @@ export function expandFetch(app: App, originalRequestInfo: RequestInfo): ExpandF
 export function expandFetchSync(app: App, originalRequestInfo: RequestInfo): ExpandFetchSyncFunc {
   const requestInfoPtr = expandRequestInfo(originalRequestInfo);
 
-  return (relCollection, relIds) => {
-    const records = expandFetchQuery(app, relCollection, relIds, requestInfoPtr).all<Record>(
+  return (relField, relIds) => {
+    const records = expandFetchQuery(app, relField, relIds, requestInfoPtr).all<Record>(
       recordsTarget,
     );
 
@@ -524,10 +523,14 @@ function expandRequestInfo(originalRequestInfo: RequestInfo): RequestInfo {
 // FindRecordsByIds with the view rule filter
 function expandFetchQuery(
   app: App,
-  relCollection: Collection,
+  relField: RelationField,
   relIds: Array<string>,
   requestInfo: RequestInfo,
 ): SelectQuery {
+  if (!requestInfo.hasSuperuserAuth() && relField.hidden) {
+    throw new Error(`only superusers can expand hidden field ${JSON.stringify(relField.name)}`);
+  }
+  const relCollection = findCachedCollectionByNameOrId(app, relField.collectionId);
   const q = recordQuery(app, relCollection).andWhere(inExp(relCollection.name + ".id", ...relIds));
   applyViewRule(app, relCollection, requestInfo, q);
   return q;
