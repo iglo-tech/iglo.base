@@ -1,8 +1,8 @@
 # Differences from PocketBase
 
-iglo.base is a port of PocketBase v0.42.3. Your data, your SDKs and your API calls work the same. This page lists what is different, so you can decide whether iglo.base fits your project.
+iglo.base is a port of PocketBase v0.44.0. Your data, your SDKs and your API calls work the same. This page lists what is different, so you can decide whether iglo.base fits your project.
 
-For the API itself (endpoints, filters, rules, realtime) use PocketBase's documentation at [pocketbase.io/docs](https://pocketbase.io/docs/). It applies to iglo.base. Every API response is compared with PocketBase v0.42.3 by a test suite; the differences below are the ones that are known and intended.
+For the API itself (endpoints, filters, rules, realtime) use PocketBase's documentation at [pocketbase.io/docs](https://pocketbase.io/docs/). It applies to iglo.base. Every API response is compared with PocketBase v0.44.0 by a test suite; the differences below are the ones that are known and intended.
 
 ## End-user authentication
 
@@ -47,7 +47,7 @@ Release executables exist for Linux x64 and Linux arm64, and the Docker image is
 
 ## Version output
 
-`./iglo-base --version` prints `iglo-base version <version>`. PocketBase prints `pocketbase version 0.42.3`. A build that did not come from a release prints `(untracked)`. The `serve` banner prints no version, in both.
+`./iglo-base --version` prints `iglo-base version <version>`. PocketBase prints `pocketbase version 0.44.0`. A build that did not come from a release prints `(untracked)`. The `serve` banner prints no version, in both.
 
 ## Differences you may notice in the API
 
@@ -82,7 +82,7 @@ In most cases iglo.base is faster than PocketBase; the cases where PocketBase le
 | Area | PocketBase | iglo.base |
 |---|---|---|
 | Downloading a backup or a file from S3 (`GET /api/backups/{key}` with S3 backups, `GET /api/files/…` with S3) | Streams from S3. A failure part way breaks the response off. | The bytes are copied to a temporary file in `pb_data/.pb_temp_to_delete` first, so the first byte arrives later and the file takes disk space meanwhile. A failure part way answers with the API's error (`400` for a backup, `404` for a file). |
-| Batch requests and OAuth2 sign-ups with files, with S3 | The file is uploaded inside the database transaction. | The upload happens before the transaction opens, and files no committed record refers to are deleted afterwards. The responses and the stored objects are the same, but a request that is then refused can leave its files in the bucket for a moment, and the upload does not count against `batch.timeout`. |
+| Batch requests and OAuth2 sign-ups with files, with S3 | The file is uploaded inside the database transaction. | The upload happens before the transaction opens, and files no committed record refers to are deleted afterwards. As on PocketBase, a few can stay in the storage: when several requests create the same record ID at once, or when a batch deletes and creates one ID and then fails. No record refers to them and they cannot be downloaded. The responses and the stored objects are the same, but a request that is then refused can leave its files in the bucket for a moment, and the upload does not count against `batch.timeout`. |
 | `$app.newFilesystem()` in a migration | Returns a filesystem for the configured storage. | With S3 enabled it fails with an error that says why: a migration runs inside a transaction and cannot make network calls. On local storage it is not bound either (`app.newFilesystem is not available in iglo.base migrations`), so a migration that uses it works on PocketBase and fails here. |
 | `pb_public` files over 16 MiB, and multi-range responses over 16 MiB (zip, pdf and similar types) | No `Content-Disposition` header. | `Content-Disposition: inline; filename="<name>"`. Browsers show or download these files as before. |
 | GIF thumbnails (`?thumb=`) on arm64 | Exact pixels. | On linux/arm64 the pixels of some GIF thumbnails differ from PocketBase's (the average error is about 15 on a 0–255 scale per channel). The cause is most likely different floating-point code in PocketBase's Go build on arm64. On x64 they are the same. |
@@ -108,4 +108,4 @@ In most cases iglo.base is faster than PocketBase; the cases where PocketBase le
 
 ## Where the list comes from
 
-The list is kept in [API compatibility, deliberate differences](design/04-api-compatibility.md#deliberate-differences), together with the design decisions behind each row. The decisions on [what was removed](design/01-scope.md) are in the design notes. Anything else that differs from PocketBase v0.42.3 is a bug.
+The list is kept in [API compatibility, deliberate differences](design/04-api-compatibility.md#deliberate-differences), together with the design decisions behind each row. The decisions on [what was removed](design/01-scope.md) are in the design notes. Anything else that differs from PocketBase v0.44.0 is a bug.

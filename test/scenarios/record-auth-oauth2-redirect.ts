@@ -38,12 +38,12 @@ const success = "http://localhost:8090/auth/oauth2-redirect-success";
 
 const formHeaders = { "Content-Type": "application/x-www-form-urlencoded" };
 
-function redirectResult(res: HttpResult, method = "GET"): Observation {
+export function redirectResult(res: HttpResult, method = "GET"): Observation {
   return { method, status: res.status, location: res.headers.get("location"), body: res.body };
 }
 
-// Upstream's end of a redirect as iglo.base's: the dashboard pages of v0.42.3,
-// the HTML pages (200 and 400) of v0.43.0 and later.
+// Upstream's end of a redirect, its own HTML page (200 or 400), as
+// iglo.base's redirect to the app.
 export function upstreamObservation(value: ObservedValue): ObservedValue {
   if (Array.isArray(value)) {
     return value.map(upstreamObservation);
@@ -52,10 +52,7 @@ export function upstreamObservation(value: ObservedValue): ObservedValue {
     return value;
   }
   const o = value as Observation;
-  const { method, status, location, body } = o;
-  if (typeof location === "string") {
-    return { ...o, location: location.replace("../_/#", "http://localhost:8090") };
-  }
+  const { method, status, body } = o;
   const ended =
     typeof method === "string" && typeof body === "string"
       ? status === 200 && body.includes("<h3>Authentication completed</h3>")
@@ -130,7 +127,6 @@ function confirmScenario(
   return {
     func: "TestRecordAuthWithOAuth2Redirect",
     name: `redirect confirmation - ${name}`,
-    since: "v0.43.0",
     run: async (ctx) => {
       const stream = await subscribed(ctx, "test1", "@oauth2");
       const id = stream.clientId;
@@ -157,7 +153,6 @@ function fetchSiteScenario(sites: Array<string>, asks: boolean): RealtimeScenari
   return {
     func: "TestRecordAuthWithOAuth2Redirect",
     name: `redirect confirmation - Sec-Fetch-Site ${sites.map((s) => s || "(none sent)").join(", then ")}`,
-    since: "v0.43.0",
     run: async (ctx) => {
       const stream = await ctx.open();
       const id = stream.clientId;
@@ -377,7 +372,6 @@ export const oauth2RedirectScenarios: Array<RealtimeScenario> = [
   {
     func: "TestRecordAuthWithOAuth2Redirect",
     name: "redirect confirmation - client with discarded @oauth2 subscription",
-    since: "v0.43.0",
     run: async (ctx) => {
       const { clientId } = await subscribed(ctx, "test1");
       return redirectResult(await confirm(ctx, { state: clientId }), "POST");
@@ -387,14 +381,12 @@ export const oauth2RedirectScenarios: Array<RealtimeScenario> = [
   {
     func: "TestRecordAuthWithOAuth2Redirect",
     name: "redirect confirmation - missing client",
-    since: "v0.43.0",
     run: async (ctx) => redirectResult(await confirm(ctx, { state: "missing" }), "POST"),
     check: (o) => expectRedirect(o, 303, failure),
   },
   {
     func: "TestRecordAuthWithOAuth2Redirect",
     name: "redirect confirmation - an unreadable body",
-    since: "v0.43.0",
     run: async (ctx) =>
       redirectResult(
         await request(ctx.url, "/api/oauth2-redirect/confirm", {
@@ -407,10 +399,9 @@ export const oauth2RedirectScenarios: Array<RealtimeScenario> = [
     check: (o) => expectRedirect(o, 303, failure),
   },
   {
-    // the @oauth2 subscription's own IP no longer counts (it did in v0.42.3)
+    // the @oauth2 subscription's own IP no longer counts (it did before v0.43.0)
     func: "TestRecordAuthWithOAuth2Redirect",
     name: "redirect confirmation - the subscription's IP",
-    since: "v0.43.0",
     run: async (ctx) => {
       const { clientId: id } = await ctx.open();
       const { status } = await ctx.subscribe(id, ["@oauth2"], undefined, otherIP);
@@ -422,24 +413,20 @@ export const oauth2RedirectScenarios: Array<RealtimeScenario> = [
       expectPage(o["page"] as Observation, o["id"] as string, ["127.0.0.1", otherIP]);
     },
   },
-  {
-    // an error is not worth a confirmation
-    ...clientScenario(
-      "redirect confirmation - an error from another IP",
-      ["@oauth2"],
-      (ctx, id) => get(ctx, `?error=denied&code=123&state=${id}`, otherIP),
-      307,
-      failure,
-      (id) => `{"state":"${id}","code":"123","error":"denied"}`,
-    ),
-    since: "v0.43.0",
-  },
+  // an error is not worth a confirmation
+  clientScenario(
+    "redirect confirmation - an error from another IP",
+    ["@oauth2"],
+    (ctx, id) => get(ctx, `?error=denied&code=123&state=${id}`, otherIP),
+    307,
+    failure,
+    (id) => `{"state":"${id}","code":"123","error":"denied"}`,
+  ),
   {
     // the fourth confirmation of a client that keeps subscribing again; the
     // earlier key stays valid while the client is connected
     func: "TestRecordAuthWithOAuth2Redirect",
     name: "redirect confirmation - rate limit",
-    since: "v0.43.0",
     run: async (ctx) => {
       const stream = await subscribed(ctx, "@oauth2");
       const id = stream.clientId;

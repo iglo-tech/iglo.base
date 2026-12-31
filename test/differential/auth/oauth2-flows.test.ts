@@ -1,6 +1,6 @@
 // OAuth2 flows across both servers (src/apis/record-auth-with-oauth2.ts,
 // src/apis/record-auth-with-oauth2-redirect.ts, src/records/external-auth-*):
-// each flow runs the same steps on upstream PocketBase v0.42.3 and iglo.base,
+// each flow runs the same steps on upstream PocketBase v0.44.0 and iglo.base,
 // each on its own copy of the fixture, and the two transcripts must be equal
 // once generated values are replaced. `_externalAuths` rows written by one
 // server are then read, used and deleted by the other. Not part of `bun test`:
@@ -12,10 +12,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { request } from "@test/realtime/client";
-import type { RealtimeStream } from "@test/realtime/client";
+import type { HttpResult, RealtimeStream } from "@test/realtime/client";
 import { actions, ScenarioContext, settled } from "@test/realtime/scenario";
+import type { ObservedValue } from "@test/realtime/scenario";
 import { copyDataDir, fixtureDir } from "@test/scenarios/fixture";
 import { all, useProvider, verifiedEmail } from "@test/scenarios/record-auth-oauth2";
+import { redirectResult, upstreamObservation } from "@test/scenarios/record-auth-oauth2-redirect";
 import { queryRows } from "@test/scenarios/record-checks";
 import { superuserToken, usersToken } from "@test/scenarios/record-crud";
 import { smtpToSink } from "@test/scenarios/settings-prepare";
@@ -145,6 +147,13 @@ async function onBoth(
   expect(transcripts[1]).toBe(transcripts[0] as string);
 }
 
+// the end of a redirect; upstream's own pages as iglo.base's app redirect
+// (docs/design/04-api-compatibility.md)
+function redirectEnd(kind: Kind, method: "GET" | "POST", res: HttpResult): ObservedValue {
+  const result = redirectResult(res, method);
+  return kind === "upstream" ? upstreamObservation(result) : result;
+}
+
 // a client subscribed to @oauth2
 async function oauth2Client(ctx: ScenarioContext): Promise<RealtimeStream> {
   const stream = await ctx.open();
@@ -166,7 +175,7 @@ describe("the popup flow", () => {
     async () => {
       let provider: MockProvider;
       await onBoth(
-        async (server) => {
+        async (server, _dataDir, kind) => {
           const ctx = new ScenarioContext(server.url);
           try {
             const stream = await oauth2Client(ctx);
@@ -183,12 +192,7 @@ describe("the popup flow", () => {
               providers: (
                 methods.json["oauth2"] as { providers: Array<{ name: string }> }
               ).providers.map((p) => p.name),
-              redirect: [
-                redirect.status,
-                redirect.headers
-                  .get("location")
-                  ?.replace("../_/#/auth/", "http://localhost:8090/auth/"),
-              ],
+              redirect: redirectEnd(kind, "GET", redirect),
               message,
               auth,
               tokenRequest: provider.requests.findLast((r) => r.path === "/token")?.body,
@@ -209,7 +213,7 @@ describe("the popup flow", () => {
     "(POST) a stored name doesn't reach another provider than Apple",
     async () => {
       await onBoth(
-        async (server) => {
+        async (server, _dataDir, kind) => {
           const ctx = new ScenarioContext(server.url);
           try {
             const stream = await oauth2Client(ctx);
@@ -225,7 +229,7 @@ describe("the popup flow", () => {
             });
             const auth = await signIn(server, { code: "test_code" });
             expect(JSON.stringify(auth.json)).not.toContain("store_name");
-            return { redirect: redirect.status, auth };
+            return { redirect: redirectEnd(kind, "POST", redirect), auth };
           } finally {
             ctx.close();
           }

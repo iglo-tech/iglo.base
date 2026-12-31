@@ -455,3 +455,23 @@ Owner request 2026-12-22: every collection is reachable only by superusers until
 - **`schema plan`** lists every public rule of the file under `PUBLIC rules`, and marks the ones the change opens with `(new)`. The list is part of the report of an apply too.
 - **API behavior is unchanged.** `""` sent through the API or written in the file still means everyone.
 - **Consequence:** a migration or a client that relied on the open rules of a fresh `users` must set them itself.
+
+## D49. Baseline moved from v0.42.3 to v0.44.0
+
+2026-12-31. Ships as server v2.1.0 with SDK 1.3.0.
+
+- **Decision:** the reference becomes PocketBase v0.44.0 (`150266e5f3e444a47b2e979ac430dd85dbbdc733`, 2026-12-29), and the JS SDK reference becomes v0.30.0. The differential suite runs against the v0.44.0 binary. The changes were ported first, in [#141](https://github.com/iglo-tech/iglo.base/pull/141) to [#146](https://github.com/iglo-tech/iglo.base/pull/146); the pin moved last, with what the audit of the whole upstream diff still found.
+- **Checked:** the data format is unchanged. The upstream diff v0.42.3..v0.44.0 touches nothing in `migrations/`, `core/migrations_*.go` or the system collections' setup, and no field changes its column type or stored value. The round-trip suite (upstream, iglo.base, upstream on one directory) and the fresh-install comparison pass with the v0.44.0 binary. Both PocketBase binaries embed the same SQLite version. Data moves freely between iglo.base and v0.40.x through v0.44.0, so rollback is unchanged. What changes for iglo.base:
+  - **Security, files:** a create that names the id of an existing record no longer touches that record's files (v0.43.2, upstream discussion #8384). It fails with `validation_invalid_or_existing_id` before anything is stored.
+  - **API:** `expand` of a hidden relation field, also as a back-relation, works for superusers only.
+  - **API:** the response and the realtime message of an auth record update that invalidates its tokens carry `tokenKeyChanged: true`. The name is reserved: an auth collection cannot get a field called that.
+  - **API:** superusers may use hidden fields in realtime subscription filters. A connection subscribed to `@oauth2` closes 5 minutes after it opened, whatever messages it gets.
+  - **API:** JOIN aliases are joined with `-`, so a collection and field name can no longer collide with another alias and give wrong rows.
+  - **OAuth2:** a popup sign-in whose redirect comes from another IP, or whose subscription came from another site (`Sec-Fetch-Site`), asks the user to confirm instead of failing. Providers without a username of their own, such as Google, Microsoft and Facebook, give one derived from the display name (`John Doe` becomes `johndoe`) when the collection maps the username.
+  - **API:** `POST /api/sql` shows an empty blob as `""`, not `null`. PocketBase changed to that with its SQLite driver; iglo.base always did it.
+  - **Jobs:** `__pbDBOptimize__` runs twice a day, on both databases, and checks all tables.
+  - **Migrations:** `$inflector`; the fetch callback of `expandRecord` gets the relation field instead of the collection; `validateValue` and `validateSettings` of a field take no context; `app.db()` and the other databases have `unwrap()`, and only the unwrapped transaction has `commit` and `rollback`.
+  - **Dashboard and SDK:** the v0.44.0 dashboard and JS SDK v0.30.0 (automatic auth refresh, `authStore.tokenPayload`, realtime that follows auth changes), [#143](https://github.com/iglo-tech/iglo.base/pull/143).
+- **Not ported:** `app.context()`, `app.withContext()` and `TimeoutContext` in migrations: there is no context to pass and `bun:sqlite` cannot interrupt a statement ([scope](01-scope.md)). The Go API changes around contexts have no visible effect. The Go 1.27.5, `modernc.org/sqlite`, `goja` and `golang.org/x/*` updates do not apply; the packages iglo.base ported code from (`net/http` ServeMux, `x/net/html`, dbx) are the same in the parts it uses.
+- **Deliberate difference that became visible:** v0.43.0 answers the OAuth2 redirect with its own HTML pages; iglo.base still redirects to the app's pages (v2.0.0). The tests map one to the other, and the activity logs differ by one row for a failed redirect ([API compatibility](04-api-compatibility.md#deliberate-differences)).
+- **Why:** the security fix is in, and "behaves like upstream" stays checked against a binary that has it.

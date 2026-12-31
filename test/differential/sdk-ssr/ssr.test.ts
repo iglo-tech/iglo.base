@@ -1,5 +1,5 @@
 // docs/design/13-ssr.md ("Clients", "Session cookie", "Session cache, check and refresh", "Browser client and realtime")
-// Differential tests against both upstream PocketBase v0.42.3 and iglo.base.
+// Differential tests against both upstream PocketBase v0.44.0 and iglo.base.
 
 import { describe, expect } from "bun:test";
 import { join } from "node:path";

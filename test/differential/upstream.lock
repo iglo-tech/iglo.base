@@ -1,23 +1,23 @@
 {
   "upstream": {
     "repository": "https://ganigeorgiev.com/git/pocketbase/pocketbase",
-    "tag": "v0.42.3",
-    "commit": "c5003ce63deee71cc6821f338f0d4e1994b3db40",
-    "downloadBase": "https://ganigeorgiev.com/meta/pocketbase/pocketbase/download/v0.42.3",
+    "tag": "v0.44.0",
+    "commit": "150266e5f3e444a47b2e979ac430dd85dbbdc733",
+    "downloadBase": "https://ganigeorgiev.com/meta/pocketbase/pocketbase/download/v0.44.0",
     "platforms": {
       "linux-x64": {
-        "archive": "pocketbase_0.42.3_linux_amd64.zip",
-        "sha256": "89b1ded352404c648dd92c2d884fc8ff7858138697cb1ccb52722ccaa0bbd2a9",
+        "archive": "pocketbase_0.44.0_linux_amd64.zip",
+        "sha256": "0faf1f63189a89603050739ae7242db383112c076a7fb40edeb5cea052e41bd0",
         "binaryPath": "pocketbase"
       },
       "linux-arm64": {
-        "archive": "pocketbase_0.42.3_linux_arm64.zip",
-        "sha256": "f2af25259c5565e856aac5907a8fd9a7ce01d18375ac70b18121c9d41fd56dbe",
+        "archive": "pocketbase_0.44.0_linux_arm64.zip",
+        "sha256": "8113e853944f029c877f63ede8aa0924cefb88f16f836d347a1627f974ed46b7",
         "binaryPath": "pocketbase"
       },
       "darwin-arm64": {
-        "archive": "pocketbase_0.42.3_darwin_arm64.zip",
-        "sha256": "232c0d5bbb05185b70eb8b37fa3cd8be0ae9b5ae5cf94cbec6d93f98733e0893",
+        "archive": "pocketbase_0.44.0_darwin_arm64.zip",
+        "sha256": "8df685fc49d8b026afff137e0f60fb6b949f306f21c5e0c724de1c78ca444206",
         "binaryPath": "pocketbase"
       }
     }

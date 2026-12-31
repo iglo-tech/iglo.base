@@ -1,4 +1,4 @@
-// The mailer (src/mail) against the reference PocketBase v0.42.3 binary,
+// The mailer (src/mail) against the reference PocketBase v0.44.0 binary,
 // both sending to the same Mailpit. Not part of `bun test`: run
 // `bun run test:reference`.
 //

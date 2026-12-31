@@ -1,6 +1,6 @@
 # <img src="ui/public/images/logo.svg" width="36" height="36" align="center" alt=""> iglo.base
 
-**A self-hosted backend in one file: database, auth, file storage, realtime and an admin dashboard. Built on Bun and SQLite, compatible with the data format of [PocketBase](https://pocketbase.io) v0.42.3.**
+**A self-hosted backend in one file: database, auth, file storage, realtime and an admin dashboard. Built on Bun and SQLite, compatible with the data format of [PocketBase](https://pocketbase.io) v0.44.0.**
 
 Existing PocketBase SDKs and `pb_data` work with iglo.base. The [private backend guide](docs/backend-first.md) covers deployment and common application patterns. Before moving to v2, review [app-owned auth links, CORS and the new defaults](docs/operations.md#upgrade). Before upgrading OAuth2, review [server-managed sign-in and the new defaults for client signup fields and unverified accounts](docs/oauth2.md). If you change your mind, PocketBase opens the same data again.
 
@@ -23,7 +23,7 @@ For a service, a reverse proxy with TLS, backups and upgrades, see the [operatio
 
 Your API is at http://127.0.0.1:8090/api/. All data goes into `pb_data/`: next to the executable when you start it with a path (`./iglo-base`), in the working directory when you start it by name through `PATH`. Pass `--dir` to choose (see the [operations guide](docs/operations.md#flags)).
 
-Use any PocketBase client. The JavaScript SDK is published to npm as [`@iglo.tech/iglo.base`](sdk/README.md) (`npm install @iglo.tech/iglo.base`); it is a fork of the [PocketBase JavaScript SDK](https://ganigeorgiev.com/pocketbase/js-sdk) v0.29.0 that keeps the `pocketbase` package's API, ships ES modules only (no `./cjs`, `./umd` or script-tag build); the upstream `pocketbase` package works too:
+Use any PocketBase client. The JavaScript SDK is published to npm as [`@iglo.tech/iglo.base`](sdk/README.md) (`npm install @iglo.tech/iglo.base`); it is a fork of the [PocketBase JavaScript SDK](https://ganigeorgiev.com/pocketbase/js-sdk) v0.30.0 that keeps the `pocketbase` package's API, ships ES modules only (no `./cjs`, `./umd` or script-tag build); the upstream `pocketbase` package works too:
 
 ```js
 import PocketBase from "@iglo.tech/iglo.base"; // or "pocketbase"
@@ -111,7 +111,7 @@ The method, the limits and every measurement are in [docs/perf/aot.md](docs/perf
 2. Start iglo.base with the same flags on the same directories.
 3. Clients keep the same URLs.
 
-To go back, stop iglo.base and start PocketBase v0.42.3 on the same directory. The full checklist, with the flags that carry over and the checks to run, is in the [cutover runbook](docs/cutover.md). Data from PocketBase v0.40.x works too.
+To go back, stop iglo.base and start PocketBase v0.44.0 on the same directory. The full checklist, with the flags that carry over and the checks to run, is in the [cutover runbook](docs/cutover.md). Data from PocketBase v0.40.x through v0.43.x works too.
 
 ## How it differs from PocketBase
 
@@ -122,11 +122,11 @@ iglo.base runs the same product with no extension surface. It does not have:
 - The `update` command. Download a new release, or pull a new image.
 - Built-in HTTPS (`--https`, `serve example.com`). Put a reverse proxy such as Caddy or nginx in front for TLS.
 
-A few edge cases behave slightly differently, such as error texts for malformed requests and the timing of query timeouts. Each one is listed in [Differences from PocketBase](docs/differences.md). Every other API response is checked against PocketBase v0.42.3 by a differential test suite.
+A few edge cases behave slightly differently, such as error texts for malformed requests and the timing of query timeouts. Each one is listed in [Differences from PocketBase](docs/differences.md). Every other API response is checked against PocketBase v0.44.0 by a differential test suite.
 
 ## Status
 
-Release 1.3.1 uses Bun ahead-of-time compilation for the Linux server and its four workers. It keeps the PocketBase v0.42.3 baseline from 1.3.0. iglo.base is maintained by [iglo-tech](https://github.com/iglo-tech) for its own projects and published as is: there is no support promise and no release schedule. It is not an official PocketBase project.
+The Linux server and its four workers are compiled ahead of time with Bun. Release 2.1.0 moves the baseline from PocketBase v0.42.3 to v0.44.0. iglo.base is maintained by [iglo-tech](https://github.com/iglo-tech) for its own projects and published as is: there is no support promise and no release schedule. It is not an official PocketBase project.
 
 ## For developers
 

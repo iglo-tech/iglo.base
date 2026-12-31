@@ -69,7 +69,7 @@ import { SelectQuery } from "@/db/dbx/select";
 import { Tx } from "@/db/dbx/tx";
 import type { Field } from "@/fields/field";
 import { fieldFactory } from "@/fields/fields";
-import { AppBinding, appBindingAdapter } from "@/migrations/binds-app";
+import { AppBinding, appBindingAdapter, ContextBuilder } from "@/migrations/binds-app";
 import { NullShape, QueryModels, RecordSlot, RowsCursor } from "@/migrations/binds-query";
 import {
   authAlertConfig,
@@ -77,6 +77,7 @@ import {
   classAdapter,
   collectionClass,
   dateTimeClass,
+  contextBuilderMethods,
   dbMethods,
   durationAdapter,
   emailTemplateClass,
@@ -443,6 +444,7 @@ function adapters(
       [OAuth2KnownFields, classAdapter(oauth2KnownFields)],
       [OAuth2ProviderConfig, classAdapter(oauth2ProviderConfig)],
       [EmailTemplate, classAdapter(emailTemplateClass)],
+      [ContextBuilder, classAdapter({ methods: { ...builderMethods, ...contextBuilderMethods } })],
       [Tx, classAdapter({ methods: { ...builderMethods, ...txMethods } })],
       [DB, classAdapter({ methods: dbMethods })],
       [LikeExp, likeExpAdapter],
@@ -886,7 +888,14 @@ function bindCore(
   );
 
   const noUse = "it has no use in a migration";
-  for (const name of ["Context", "Middleware", "Cookie", "SubscriptionMessage", "RequestInfo"]) {
+  for (const name of [
+    "Context",
+    "TimeoutContext",
+    "Middleware",
+    "Cookie",
+    "SubscriptionMessage",
+    "RequestInfo",
+  ]) {
     scope[name] = missing(m, name, noUse, true);
   }
   scope.Command = missing(m, "Command", "iglo.base has no custom console commands", true);

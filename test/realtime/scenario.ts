@@ -11,7 +11,7 @@
 //     fresh copy of the vendored fixture, checked against upstream's
 //     expectations (`check`);
 //   - `bun run test:reference` (test/differential/realtime/): upstream
-//     v0.42.3 and iglo.base, each on its own copy, both checked, and their
+//     v0.44.0 and iglo.base, each on its own copy, both checked, and their
 //     observations compared after normalizing client ids and timestamps.
 //
 // Hook-event expectations (ExpectedEvents, the enrich hook counts) are
@@ -41,9 +41,6 @@ export interface RealtimeScenario {
   // event data compared as parsed JSON (the `fields` option: upstream's
   // picked maps have a random key order); byte for byte otherwise
   unorderedData?: boolean;
-  // the PocketBase version that introduced the behavior; the reference suite
-  // skips the scenario while the pinned binary is older
-  since?: string;
   // runs the scenario against one server
   run(ctx: ScenarioContext): Promise<Observation>;
   // upstream's expectations, checked on every server's observation; throws

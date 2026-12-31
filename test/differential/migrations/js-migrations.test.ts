@@ -1,4 +1,4 @@
-// JavaScript migrations against the reference PocketBase v0.42.3 binary.
+// JavaScript migrations against the reference PocketBase v0.44.0 binary.
 // Not part of `bun test`: run `bun run test:reference`.
 //
 //   - the JS patterns of upstream's docs (patterns.ts) run on both servers

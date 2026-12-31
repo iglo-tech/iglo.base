@@ -13,7 +13,14 @@
 //     reaches it, so what the client gets is what upstream's order gives:
 //     an earlier item's validation error goes first;
 //   - after the first failure nothing more is sent: the rest get its error;
-//   - finish() deletes what no committed record refers to.
+//   - finish() deletes what no committed record refers to and the save did not
+//     try to clean up itself.
+//
+// Some unreferenced files stay, as upstream's do: the save's own cleanup
+// (deleteNewlyUploadedFiles in src/fields/file.ts) refuses to delete under an
+// id that belongs to a record by then. That is the loser of concurrent
+// creates of one id, and a delete and create of one id in a batch that rolls
+// back. They cannot be downloaded.
 //
 // A file the save will refuse is not sent when that is known here: the
 // record's id cannot be used (a new record's belongs to another record), or
@@ -53,7 +60,8 @@ export class PreUploads {
   }
 
   // Deletes the stored files that no record of the ended transaction refers
-  // to. A failed delete is logged, as the failed cleanup of a save is.
+  // to, but for those the save's own cleanup took over (preUpload is null). A
+  // failed delete is logged, as the failed cleanup of a save is.
   async finish(committed: boolean): Promise<void> {
     const leftover = this.#files.filter((file) => {
       const preUpload = file.preUpload;

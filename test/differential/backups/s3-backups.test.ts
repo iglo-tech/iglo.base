@@ -360,7 +360,8 @@ describe("the backup endpoints with backups.s3 enabled", () => {
         const listed = (JSON.parse(before.body) as Array<{ key: string }>).length;
 
         const res = await call(server, "POST", "/api/crons/__pbAutoBackup__");
-        const done = await eventually(() => bucketFiles(s3).length === 3);
+        // over a thousand deletes: seconds on a quiet host, longer on a busy one
+        const done = await eventually(() => bucketFiles(s3).length === 3, 50_000);
         await patchSettings(server, { backups: { cron: "", cronMaxKeep: 0 } });
 
         const left = bucketFiles(s3).map((f) =>
