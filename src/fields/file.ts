@@ -34,6 +34,7 @@ import {
   DefaultFieldHelpValidationRule,
   DefaultFieldIdValidationRule,
   DefaultFieldNameValidationRule,
+  FieldNameId,
   InterceptorActionCreateExecute,
   InterceptorActionUpdateExecute,
   internalCustomFieldKeyPrefix,
@@ -63,6 +64,7 @@ import type {
 import { joinErrors, wrapError } from "@/collections/view";
 import { isNotFound } from "@/tools/filesystem/blob/bucket";
 import { File } from "@/tools/filesystem/file";
+import { TextField } from "@/fields/text";
 import { ThumbSizeRegex } from "@/tools/filesystem/filesystem";
 import type { System } from "@/tools/filesystem/filesystem";
 import type { S3System } from "@/tools/filesystem/s3-system";
@@ -83,7 +85,7 @@ import {
 import type { GoInt } from "@/tools/types/go-json";
 import type { JSONArray } from "@/tools/types/json-array";
 import { Each } from "@/validation/each";
-import { NewError } from "@/validation/error";
+import { Errors, NewError } from "@/validation/error";
 import { Length } from "@/validation/length";
 import { Match } from "@/validation/match";
 import { Max, Min } from "@/validation/minmax";
@@ -92,6 +94,7 @@ import { ErrRequired } from "@/validation/required";
 import { Field as StructField, ValidateStruct } from "@/validation/struct";
 import { By } from "@/validation/validation";
 import { UploadedFileMimeType, UploadedFileSize } from "@/validators/file";
+import { UniqueId } from "@/validators/db";
 import { isInstance } from "@/tools/types/is-instance";
 
 export const FieldTypeFile = "file";
@@ -602,6 +605,9 @@ export class FileField
     app: InterceptorApp,
     record: InterceptorRecord,
   ): StorageSteps<void> {
+    // upstream also deletes inside this transaction. Network calls never run
+    // in one, and a local delete follows without giving up the event loop.
+    app.runInTransaction((txApp) => this.validateRecordForFilesOP(txApp, record));
     const fsys = app.newFilesystem();
     try {
       const dir = record.baseFilesPath();
@@ -631,6 +637,8 @@ export class FileField
     if (markedForDelete.length === 0) {
       return;
     }
+
+    this.validateRecordForFilesOP(app, record);
 
     const old: Array<unknown> = markedForDelete;
     const nw: Array<unknown> = this.extractPlainStrings(
@@ -682,9 +690,7 @@ export class FileField
       return;
     }
 
-    if (record.id === "") {
-      throw new Error("uploading files requires the record to have a valid nonempty id");
-    }
+    this.validateRecordForFilesOP(app, record);
 
     const fsys = app.newFilesystem();
     const failed: Array<unknown> = []; // list of upload errors
@@ -760,8 +766,10 @@ export class FileField
       return [[], null]; // nothing to delete
     }
 
-    if (record.id === "") {
-      return [filenames, new Error("the record doesn't have an id")];
+    try {
+      this.validateRecordForFilesOP(app, record);
+    } catch (error) {
+      return [filenames, toError(error)];
     }
 
     let fsys: System | S3System;
@@ -822,6 +830,36 @@ export class FileField
     }
 
     return [[], null];
+  }
+
+  // validateRecordForFilesOP performs minimal checks to ensure that
+  // the record can be safely utilized for file operations. Throws the
+  // validation Errors.
+  private validateRecordForFilesOP(app: InterceptorApp, record: InterceptorRecord): void {
+    if (!record.isNew()) {
+      return;
+    }
+
+    if (record.id === "") {
+      throw new Errors({
+        [FieldNameId]: NewError("validation_missing_id", "The record id is missing."),
+      });
+    }
+
+    const idField = [...record.collection().fields].find((f) => f.getName() === FieldNameId);
+    if (!isInstance(TextField, idField)) {
+      throw new Errors({ [FieldNameId]: new Error("expect TextField instance for the id field") });
+    }
+
+    const idError = idField.validatePlainValue(record.id);
+    if (idError !== null) {
+      throw new Errors({ [FieldNameId]: idError });
+    }
+
+    const uniqueIdError = UniqueId(app.concurrentDB(), record.tableName())(record.id);
+    if (uniqueIdError !== null) {
+      throw new Errors({ [FieldNameId]: uniqueIdError });
+    }
   }
 
   // -------------------------------------------------------------------

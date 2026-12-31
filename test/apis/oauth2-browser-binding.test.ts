@@ -390,6 +390,19 @@ describe("every OAuth2 collection is managed", () => {
         body: new URLSearchParams({ state: stream.clientId, code: "code" }),
       });
       expect(posted.headers.get("location")).toBe(relayFailure);
+      // nor is there a confirmation to give, or to cancel
+      const elsewhere = await fetch(location, { redirect: "manual" });
+      expect(elsewhere.headers.get("location")).toBe(relayFailure);
+      for (const key of ["", "key"]) {
+        const confirmed = await fetch(`${app.url}${relay}/confirm`, {
+          method: "POST",
+          redirect: "manual",
+          headers,
+          body: new URLSearchParams({ state: stream.clientId, key }),
+        });
+        expect(confirmed.status).toBe(303);
+        expect(confirmed.headers.get("location")).toBe(relayFailure);
+      }
       expect(await stream.settle()).toEqual([]);
     } finally {
       stream.close();

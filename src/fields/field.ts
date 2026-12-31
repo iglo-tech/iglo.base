@@ -292,6 +292,9 @@ export interface InterceptorApp extends FieldApp {
   // IsTransactional checks if the current app instance is part of a
   // transaction.
   isTransactional(): boolean;
+  // RunInTransaction validates the record against the current database state
+  // before post-commit file cleanup can touch a record directory.
+  runInTransaction(action: (app: InterceptorApp) => void): void;
   // receives upstream's Logger().Warn calls
   readonly logger: ErrorLogger;
 }

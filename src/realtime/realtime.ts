@@ -32,7 +32,6 @@ import {
   isSameAuth,
   RealtimeClientAuthKey,
   RealtimeClientIPKey,
-  RealtimeOAuth2SubscriptionClientIPKey,
 } from "@/realtime/realtime-events";
 import type { RouterGroup } from "@/server/group";
 import type { HandlerResult } from "@/server/handler";
@@ -91,14 +90,18 @@ export function bindRealtimeApi(
 // (apis/record_auth_with_oauth2_redirect.go).
 export const oauth2SubscriptionTopic = "@oauth2";
 
-// The realtime part of oauth2SubscriptionRedirect, for the
-// /api/oauth2-redirect route: the client the OAuth2 state names,
-// when it is still connected, subscribed to "@oauth2" and connected from
-// realIP; undefined otherwise (upstream answers with its failure redirect).
+// oauth2RequireConfirmationStoreKey is the client store key of the flag that
+// makes the OAuth2 redirect ask for a confirmation.
+export const oauth2RequireConfirmationStoreKey = "@oauth2RequireConfirmation";
+
+// The realtime part of oauth2RedirectHandler and oauth2RedirectConfirmHandler:
+// the client the OAuth2 state names, when it is still connected and
+// subscribed to "@oauth2"; undefined otherwise (the caller answers with its
+// failure redirect). logAttrs are added to the logged warning.
 export function findOAuth2RedirectClient(
   app: App,
   state: string,
-  realIP: string,
+  logAttrs: LogAttrs = {},
 ): Client | undefined {
   let client: Client;
   try {
@@ -107,6 +110,7 @@ export function findOAuth2RedirectClient(
     app.logger.warn("Missing or invalid OAuth2 subscription client", {
       error,
       clientId: state,
+      ...logAttrs,
     });
     return undefined;
   }
@@ -114,32 +118,8 @@ export function findOAuth2RedirectClient(
     app.logger.warn("Missing or invalid OAuth2 subscription client", {
       error: null,
       clientId: state,
+      ...logAttrs,
     });
-    return undefined;
-  }
-
-  // additional check to minimize the risk of XSRF attack vectors
-  //
-  // note1: custom registered clients (aka. those without RealtimeClientIPKey in the store)
-  // are excluded from the check for backward compatibility
-  //
-  // note2: the extra subscriptionClientIP check is performed as fallback
-  // to minimize false-positives in case Google/Apple app reviewers use virtualized
-  // devices with multiple network interfaces during the OAuth2 "All in one" flow
-  // (https://ganigeorgiev.com/pocketbase/discussions/7758#comment-7ccdsr6gi1nd0y3)
-  const connectionClientIP = stringValue(client.get(RealtimeClientIPKey));
-  const subscriptionClientIP = stringValue(client.get(RealtimeOAuth2SubscriptionClientIPKey));
-  if (
-    connectionClientIP !== "" &&
-    realIP !== connectionClientIP &&
-    realIP !== subscriptionClientIP
-  ) {
-    // the subscription is removed in any case (upstream's deferred Unsubscribe)
-    client.unsubscribe(oauth2SubscriptionTopic);
-    app.logger.warn(
-      "The client IP that completed the authentication is different from the one that initialized the OAuth2 realtime connection/subscription",
-      { connectionClientIP, subscriptionClientIP, redirectClientIP: realIP },
-    );
     return undefined;
   }
 
@@ -152,12 +132,6 @@ export function findOAuth2RedirectClient(
 export function sendOAuth2Redirect(client: Client, encodedData: Uint8Array): void {
   client.send(new Message(oauth2SubscriptionTopic, encodedData));
   client.unsubscribe(oauth2SubscriptionTopic);
-}
-
-// the client store value as a string, "" when it is missing or not a string
-// (Go's `client.Get(key).(string)`)
-function stringValue(value: unknown): string {
-  return typeof value === "string" ? value : "";
 }
 
 // closeRealtimeConnections ends every realtime stream of the app (graceful
@@ -357,21 +331,22 @@ async function realtimeSetSubscriptions(e: RequestEvent): Promise<HandlerResult>
   // update auth state
   client.set(RealtimeClientAuthKey, e.auth);
 
-  // store the IP of the first "@oauth2" subscription request
-  // to allow IP fallback checks in the redirect handler
-  if (
-    form.Subscriptions?.length === 1 &&
-    form.Subscriptions[0] === oauth2SubscriptionTopic &&
-    client.subscriptions().size === 0
-  ) {
-    client.set(RealtimeOAuth2SubscriptionClientIPKey, e.realIP());
-  }
-
   // unsubscribe from any previous existing subscriptions
   client.unsubscribe();
 
   // subscribe to the new subscriptions
   client.subscribe(...(form.Subscriptions ?? []));
+
+  // extra guard for modern browsers to require oauth2 redirect confirmation
+  // in case the origin of the request is from a different host
+  if (client.hasSubscription(oauth2SubscriptionTopic)) {
+    const secFetchSite = e.request.headers.get("Sec-Fetch-Site") ?? "";
+    if (secFetchSite !== "" && secFetchSite !== "same-origin" && secFetchSite !== "same-site") {
+      client.set(oauth2RequireConfirmationStoreKey, true);
+    } else {
+      client.unset(oauth2RequireConfirmationStoreKey);
+    }
+  }
 
   e.app.logger.debug("Realtime subscriptions updated", {
     clientId: client.id(),

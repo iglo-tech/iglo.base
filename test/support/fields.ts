@@ -443,6 +443,7 @@ export function interceptorArgs(
       throw new Error("no records in this test");
     },
     isTransactional: () => false,
+    runInTransaction: (action) => action(iapp),
     logger: testLogger(),
   };
   // the record itself, with collection() and baseFilesPath(): every other

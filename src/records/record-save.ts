@@ -383,6 +383,8 @@ export function interceptorApp(app: RecordsApp): InterceptorApp {
     findRecordById: (collection, recordId) =>
       findRecordById(app, collection as Collection, recordId),
     isTransactional: () => app.databases.isTransactional(),
+    runInTransaction: (action) =>
+      runInAppTransaction(app, (txApp) => action(interceptorApp(txApp))),
     logger: app.logger,
   };
 }

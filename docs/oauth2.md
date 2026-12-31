@@ -57,7 +57,7 @@ State lasts five minutes and a ticket lasts one minute. Cookies are HttpOnly and
 - **One use.** The server accepts the state and the handoff once, so a repeated callback or redemption is refused. Single use of the authorization code itself is up to the provider.
 - **The verifier stays on the server.** `start` returns only the provider URL with the S256 challenge. The redirect URI comes from the configuration, and `start` refuses a body or a query.
 - **No ordinary flow beside it.** For the collection, under its name or ID, `auth-methods` lists no OAuth2 provider and `auth-with-oauth2` is refused. Neither these endpoints nor the managed ones run in a batch.
-- **No popup relay.** While every collection with OAuth2 enabled is managed, `/api/oauth2-redirect` hands no provider response to a realtime client and always answers with its failure page.
+- **No popup relay.** While every collection with OAuth2 enabled is managed, `/api/oauth2-redirect` hands no provider response to a realtime client and always answers with its failure page, and so does its confirmation step.
 - **No client address.** None of these checks uses the client IP, so a wrong trusted proxy header does not weaken them. It still affects rate limits, logs and the superuser IP list ([reverse proxy](operations.md#reverse-proxy-with-tls)).
 
 `test/apis/oauth2-browser-binding.test.ts` checks these over HTTP.
@@ -70,7 +70,7 @@ The provider sends a code to any redirect URI registered for the client, so ever
 
 The popup relay is shared by the whole server. It stays on while any unmanaged collection has OAuth2 enabled, including one nobody uses, so disable OAuth2 where it is not needed. A code relayed for the ordinary flow cannot finish a managed sign-in: the managed token request names the managed callback, and the provider refuses a code issued for another redirect URI. That check is the provider's, so give the collections separate clients and keep the ordinary redirect URIs off the managed one.
 
-An unmanaged collection keeps PocketBase's flow, where the client holds the state and the verifier. The server cannot tell which browser started a sign-in, and `--origins` or the address check do not replace that. Manage every collection whose accounts matter. If one must stay unmanaged, set `--origins` to your own sites and let only the reverse proxy reach the server.
+An unmanaged collection keeps PocketBase's flow, where the client holds the state and the verifier. The server cannot tell which browser started a sign-in. It asks for a [confirmation](operations.md#oauth2-popup-confirmation) when the address or the site differs, but neither that nor `--origins` replaces the browser binding. Manage every collection whose accounts matter. If one must stay unmanaged, set `--origins` to your own sites and let only the reverse proxy reach the server.
 
 ## Signed decision
 

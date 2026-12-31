@@ -259,17 +259,20 @@ export const realtimeScenarios: Array<RealtimeScenario> = [
       return response(await ctx.subscribe(stream.clientId, ["test"], undefined, "127.0.0.2"));
     },
     check: (o) => {
-      // the subscription IP is not checked (D43); only the @oauth2 one is kept
-      // for the redirect handler's fallback
+      // the subscription IP is not checked (D43)
       expect(o.status).toBe(204);
     },
   },
   {
+    // what the header changes is in record-auth-oauth2-redirect.ts
     func: "TestRealtimeSubscribe",
-    name: "existing client with different IP (oauth2 subscription)",
+    name: "oauth2 subscription with extra sec-fetch-site check",
     run: async (ctx) => {
       const stream = await ctx.open();
-      return response(await ctx.subscribe(stream.clientId, ["@oauth2"], undefined, "127.0.0.2"));
+      const headers = { "Sec-Fetch-Site": "none" };
+      return response(
+        await ctx.subscribe(stream.clientId, ["@oauth2"], undefined, undefined, headers),
+      );
     },
     check: (o) => {
       expect(o.status).toBe(204);

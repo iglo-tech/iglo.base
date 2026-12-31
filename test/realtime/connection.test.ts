@@ -226,7 +226,7 @@ test("a message to an @oauth2 subscriber does not restart the idle timer", async
   expect(await subscribe(mux, stream.clientId, ["@oauth2"])).toBe(204);
 
   timers.advance(4 * 60 * 1000);
-  const client = findOAuth2RedirectClient(app, stream.clientId, "127.0.0.1");
+  const client = findOAuth2RedirectClient(app, stream.clientId);
   expect(client).toBeDefined();
   sendOAuth2Redirect(
     client as NonNullable<typeof client>,
@@ -409,17 +409,17 @@ test("Bun's idle timeout is turned off for the realtime request only", async () 
   }
 });
 
-test("the OAuth2 redirect reaches the @oauth2 subscriber of the same IP once (for M4.5)", async () => {
+test("the OAuth2 redirect reaches the @oauth2 subscriber once", async () => {
   const mux = newRouter(app).buildMux();
   const stream = await Stream.open(mux);
   const other = await Stream.open(mux);
   expect(await subscribe(mux, stream.clientId, ["@oauth2"])).toBe(204);
 
-  // not subscribed, unknown or from another IP
-  expect(findOAuth2RedirectClient(app, other.clientId, "127.0.0.1")).toBeUndefined();
-  expect(findOAuth2RedirectClient(app, "missing", "127.0.0.1")).toBeUndefined();
+  // not subscribed or unknown
+  expect(findOAuth2RedirectClient(app, other.clientId)).toBeUndefined();
+  expect(findOAuth2RedirectClient(app, "missing")).toBeUndefined();
 
-  const client = findOAuth2RedirectClient(app, stream.clientId, "127.0.0.1");
+  const client = findOAuth2RedirectClient(app, stream.clientId);
   expect(client).toBeDefined();
   sendOAuth2Redirect(
     client as NonNullable<typeof client>,
@@ -432,10 +432,5 @@ test("the OAuth2 redirect reaches the @oauth2 subscriber of the same IP once (fo
   });
 
   // the subscription is used once
-  expect(findOAuth2RedirectClient(app, stream.clientId, "127.0.0.1")).toBeUndefined();
-
-  // another IP fails and removes the subscription too
-  expect(await subscribe(mux, stream.clientId, ["@oauth2"])).toBe(204);
-  expect(findOAuth2RedirectClient(app, stream.clientId, "10.0.0.1")).toBeUndefined();
-  expect(findOAuth2RedirectClient(app, stream.clientId, "127.0.0.1")).toBeUndefined();
+  expect(findOAuth2RedirectClient(app, stream.clientId)).toBeUndefined();
 });

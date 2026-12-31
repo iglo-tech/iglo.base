@@ -199,7 +199,7 @@ export async function recordAuthWithOAuth2(
   }
 
   // Apple currently returns the user's name only as part of the first redirect data response
-  // so we try to assign the [oauth2SubscriptionRedirect] forwarded name.
+  // so we try to assign the [oauth2RedirectHandler] forwarded name.
   if (form.Provider === NameApple && authUser.name === "") {
     const nameKey = oauth2RedirectAppleNameStoreKeyPrefix + form.Code;
     const name = e.app.store.get(nameKey);
@@ -564,7 +564,14 @@ function avatarUploadTargets(app: RecordsApp, s: OAuth2Submit): Array<UploadTarg
   }
 
   const id = oauth2CreatePayload(app, s).payload[FieldNameId];
-  return [{ collection: s.collection, recordId: toString(id ?? ""), files: [s.avatar] }];
+  return [
+    {
+      collection: s.collection,
+      recordId: toString(id ?? ""),
+      mustBeNew: s.record === undefined,
+      files: [s.avatar],
+    },
+  ];
 }
 
 // the extra checks of the download are not required because the OAuth2 APIs are trusted vendor
