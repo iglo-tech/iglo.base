@@ -199,7 +199,7 @@ export async function recordAuthWithOAuth2(
   }
 
   // Apple currently returns the user's name only as part of the first redirect data response
-  // so we try to assign the [oauth2SubscriptionRedirect] forwarded name.
+  // so we try to assign the [oauth2RedirectHandler] forwarded name.
   if (form.Provider === NameApple && authUser.name === "") {
     const nameKey = oauth2RedirectAppleNameStoreKeyPrefix + form.Code;
     const name = e.app.store.get(nameKey);

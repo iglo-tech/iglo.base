@@ -1,16 +1,33 @@
 // Upstream: apis/record_auth_with_oauth2_redirect.go
 //
-// The realtime part is findOAuth2RedirectClient and sendOAuth2Redirect in
+// The confirmation page is in oauth2-redirect-confirm-page.ts. The realtime
+// part is findOAuth2RedirectClient and sendOAuth2Redirect in
 // src/realtime/realtime.ts, which also logs the client lookup's failures.
+//
+// Deliberate difference (docs/design/04-api-compatibility.md): success and
+// failure redirect to the consumer app instead of answering with HTML.
 
+import {
+  oauth2ConfirmationCSP,
+  renderOAuth2RedirectConfirm,
+} from "@/apis/oauth2-redirect-confirm-page";
 import { requestEventKeySkipSuccessActivityLog } from "@/middlewares/activity-logger";
 import type { RequestEvent } from "@/app/event-request";
 import { CollectionTypeAuth } from "@/collections/collection-model";
 import { findAllCollections } from "@/collections/collection-query";
-import { findOAuth2RedirectClient, sendOAuth2Redirect } from "@/realtime/realtime";
-import { oauth2SubscriptionTopic } from "@/realtime/realtime";
+import { checkRateLimit } from "@/middlewares/rate-limit";
+import {
+  findOAuth2RedirectClient,
+  oauth2RequireConfirmationStoreKey,
+  oauth2SubscriptionTopic,
+  sendOAuth2Redirect,
+} from "@/realtime/realtime";
+import { RealtimeClientIPKey } from "@/realtime/realtime-events";
 import type { HandlerResult } from "@/server/handler";
 import { structOf } from "@/server/unmarshal-request-data";
+import { randomString } from "@/tools/security/random";
+import { isInstance } from "@/tools/types/is-instance";
+import type { Client } from "@/tools/subscriptions/client";
 import {
   anyType,
   mapOf,
@@ -42,31 +59,54 @@ type OAuth2RedirectData = {
   AppleUser: string;
 };
 
+// What the client store holds under a confirmation key. A class, so that a
+// key naming another value of the store (the auth, the IP) is told apart, as
+// Go's type assertion does.
+class PendingRedirect {
+  constructor(readonly data: OAuth2RedirectData) {}
+}
+
+const confirmDataType = structOf([
+  { name: "State", type: "string", tags: { form: "state", json: "state" } },
+  // should be empty if "cancelled"
+  { name: "Key", type: "string", tags: { form: "key", json: "key" } },
+]);
+
+// 3 requests in 180 seconds per state and client IP
+const confirmRateLimit = { Label: "", Audience: "", Duration: 180, MaxRequests: 3 };
+
 // managed: the collections of IGLO_OAUTH2. Their flow has its own callback, so
 // the relay answers only while another collection still uses the ordinary flow.
-export async function oauth2SubscriptionRedirect(
+function isRelayOff(e: RequestEvent, managed: ReadonlyMap<string, unknown>): boolean {
+  const off =
+    managed.size > 0 &&
+    !findAllCollections(e.app, CollectionTypeAuth).some(
+      (c) => c.oauth2.enabled && !managed.has(c.id),
+    );
+  if (off) {
+    e.app.logger.warn("The OAuth2 popup redirect is off: every OAuth2 collection is managed");
+  }
+  return off;
+}
+
+export async function oauth2RedirectHandler(
   e: RequestEvent,
   managed: ReadonlyMap<string, unknown>,
 ): Promise<HandlerResult> {
   // SkipSuccessActivityLog
   e.set(requestEventKeySkipSuccessActivityLog, true);
 
-  if (
-    managed.size > 0 &&
-    !findAllCollections(e.app, CollectionTypeAuth).some(
-      (c) => c.oauth2.enabled && !managed.has(c.id),
-    )
-  ) {
-    e.app.logger.warn("The OAuth2 popup redirect is off: every OAuth2 collection is managed");
+  if (isRelayOff(e, managed)) {
     return failureRedirect(e);
   }
 
+  const userIP = e.realIP();
   const data: OAuth2RedirectData = { State: "", Code: "", Error: "", AppleUser: "" };
 
   if (e.request.method === "POST") {
     const bindErr = await e.bindBody(data, oauth2RedirectDataType);
     if (bindErr) {
-      e.app.logger.warn("Failed to read OAuth2 redirect data", { error: bindErr });
+      e.app.logger.warn("Failed to read OAuth2 redirect data", { error: bindErr, userIP });
       return failureRedirect(e);
     }
   } else {
@@ -77,30 +117,103 @@ export async function oauth2SubscriptionRedirect(
   }
 
   if (data.State === "") {
-    e.app.logger.warn("Missing OAuth2 state parameter");
+    e.app.logger.warn("Missing OAuth2 state parameter", { userIP });
     return failureRedirect(e);
   }
 
-  const client = findOAuth2RedirectClient(e.app, data.State, e.realIP());
+  const client = findOAuth2RedirectClient(e.app, data.State, { userIP });
   if (client === undefined) {
     return failureRedirect(e);
   }
 
-  // temporary store the Apple user's name so that it can be later retrieved with the authWithOAuth2 call
-  // (see https://ganigeorgiev.com/pocketbase/discussions/7090)
-  if (data.AppleUser !== "" && data.Error === "" && data.Code !== "") {
-    try {
-      parseAndStoreAppleRedirectName(
-        e,
-        oauth2RedirectAppleNameStoreKeyPrefix + data.Code,
-        data.AppleUser,
-      );
-    } catch (error) {
-      // non-critical error
-      e.app.logger.warn("Failed to parse and load Apple Redirect name data", { error });
+  if (data.Code !== "" && data.Error === "") {
+    // temporary store the Apple user's name so that it can be later retrieved with the authWithOAuth2 call
+    // (see https://ganigeorgiev.com/pocketbase/discussions/7090)
+    if (data.AppleUser !== "") {
+      try {
+        parseAndStoreAppleRedirectName(
+          e,
+          oauth2RedirectAppleNameStoreKeyPrefix + data.Code,
+          data.AppleUser,
+        );
+      } catch (error) {
+        // non-critical error
+        e.app.logger.warn("Failed to parse and load Apple Redirect name data", { error, userIP });
+      }
+    }
+
+    // ask for manual confirmation to minimize the risk of XSRF attack vectors
+    //
+    // note: custom registered clients (aka. those without RealtimeClientIPKey in the store)
+    // are excluded from the check for backward compatibility
+    const storedIP = client.get(RealtimeClientIPKey);
+    const connectionIP = typeof storedIP === "string" ? storedIP : "";
+    if (
+      client.get(oauth2RequireConfirmationStoreKey) === true ||
+      (connectionIP !== "" && userIP !== connectionIP)
+    ) {
+      const key = randomString(50);
+      client.set(key, new PendingRedirect(data));
+      return confirmationPage(e, data.State, key, connectionIP, userIP);
     }
   }
 
+  return endOAuth2RedirectClient(e, client, data);
+}
+
+// The form of the confirmation page: "key" confirms, no key cancels.
+export async function oauth2RedirectConfirmHandler(
+  e: RequestEvent,
+  managed: ReadonlyMap<string, unknown>,
+): Promise<HandlerResult> {
+  if (isRelayOff(e, managed)) {
+    return failureRedirect(e);
+  }
+
+  const reqData = { State: "", Key: "" };
+  const bindErr = await e.bindBody(reqData, confirmDataType);
+  if (bindErr) {
+    e.app.logger.warn("Failed to read OAuth2 redirect confirm data", { error: bindErr });
+    return failureRedirect(e);
+  }
+
+  const client = findOAuth2RedirectClient(e.app, reqData.State);
+  if (client === undefined) {
+    return failureRedirect(e);
+  }
+
+  const failed: OAuth2RedirectData = { State: reqData.State, Code: "", Error: "", AppleUser: "" };
+
+  if (checkRateLimit(e, "@pb_oauth2_confirm_" + reqData.State, confirmRateLimit) !== undefined) {
+    failed.Error = "Too many attempts, please try again later.";
+    e.app.logger.warn("OAuth2 redirect confirm - internal rate limit reached", {
+      clientId: reqData.State,
+      userIP: e.realIP(),
+    });
+    return endOAuth2RedirectClient(e, client, failed);
+  }
+
+  if (reqData.Key === "") {
+    failed.Error = "Cancelled authentication.";
+    return endOAuth2RedirectClient(e, client, failed);
+  }
+
+  const pending = client.get(reqData.Key);
+  if (isInstance(PendingRedirect, pending)) {
+    return endOAuth2RedirectClient(e, client, pending.data);
+  }
+
+  failed.Error = "Missing or invalid OAuth2 client data.";
+  return endOAuth2RedirectClient(e, client, failed);
+}
+
+// sends the result to the client, removes its "@oauth2" subscription and
+// redirects the popup to the app
+function endOAuth2RedirectClient(
+  e: RequestEvent,
+  client: Client,
+  data: OAuth2RedirectData,
+): HandlerResult {
   let encodedData: string;
   try {
     // in the struct's field order (marshal sorts a plain object's members)
@@ -110,7 +223,10 @@ export async function oauth2SubscriptionRedirect(
     }
     encodedData += "}";
   } catch (error) {
-    e.app.logger.warn("Failed to marshalize OAuth2 redirect data", { error });
+    e.app.logger.warn("Failed to marshalize OAuth2 redirect data", {
+      error,
+      clientId: data.State,
+    });
     client.unsubscribe(oauth2SubscriptionTopic);
     return failureRedirect(e);
   }
@@ -126,6 +242,22 @@ export async function oauth2SubscriptionRedirect(
   }
 
   return resultRedirect(e, "success");
+}
+
+function confirmationPage(
+  e: RequestEvent,
+  state: string,
+  key: string,
+  connectionIP: string,
+  redirectIP: string,
+): HandlerResult {
+  const { header } = e.response;
+  // the page's own URL holds the code
+  header.set("Referrer-Policy", "no-referrer");
+  header.set("Cache-Control", "no-store");
+  header.set("Content-Security-Policy", oauth2ConfirmationCSP);
+  header.set("X-Frame-Options", "DENY");
+  return e.html(200, renderOAuth2RedirectConfirm({ state, key, connectionIP, redirectIP }));
 }
 
 function failureRedirect(e: RequestEvent): HandlerResult {

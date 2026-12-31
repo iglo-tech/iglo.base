@@ -20,7 +20,10 @@ import { recordConfirmVerification } from "@/apis/record-auth-verification-confi
 import { recordRequestVerification } from "@/apis/record-auth-verification-request";
 import { recordAuthWithOAuth2 } from "@/apis/record-auth-with-oauth2";
 import type { RecordAuthOptions } from "@/apis/record-auth-with-oauth2";
-import { oauth2SubscriptionRedirect } from "@/apis/record-auth-with-oauth2-redirect";
+import {
+  oauth2RedirectConfirmHandler,
+  oauth2RedirectHandler,
+} from "@/apis/record-auth-with-oauth2-redirect";
 import { recordAuthWithOTP } from "@/apis/record-auth-with-otp";
 import { recordAuthWithPassword } from "@/apis/record-auth-with-password";
 import type { Collection } from "@/collections/collection-model";
@@ -42,9 +45,10 @@ export function bindRecordAuthApi(
   const policies = oauthPolicies(app);
 
   // global oauth2 subscription redirect handler
-  rg.GET("/oauth2-redirect", (e) => oauth2SubscriptionRedirect(e, policies));
+  rg.GET("/oauth2-redirect", (e) => oauth2RedirectHandler(e, policies));
   // add again as POST in case of response_mode=form_post
-  rg.POST("/oauth2-redirect", (e) => oauth2SubscriptionRedirect(e, policies));
+  rg.POST("/oauth2-redirect", (e) => oauth2RedirectHandler(e, policies));
+  rg.POST("/oauth2-redirect/confirm", (e) => oauth2RedirectConfirmHandler(e, policies));
 
   const sub = rg.group("/collections/{collection}");
 
