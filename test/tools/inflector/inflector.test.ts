@@ -7,6 +7,7 @@ import {
   columnify,
   sanitize,
   sentenize,
+  slugify,
   snakecase,
   ucFirst,
 } from "@/tools/inflector/inflector";
@@ -18,6 +19,7 @@ describe("UcFirst", () => {
     ["Test", "Test"],
     ["test", "Test"],
     ["test test2", "Test test2"],
+    ["дата", "Дата"],
   ];
 
   for (const [i, [val, expected]] of scenarios.entries()) {
@@ -136,6 +138,27 @@ describe("Camelize", () => {
   for (const [i, [val, expected]] of scenarios.entries()) {
     test(`${i}_${JSON.stringify(val)}`, () => {
       expect(camelize(val)).toBe(expected);
+    });
+  }
+});
+
+describe("Slugify", () => {
+  const scenarios: Array<[string, string, string]> = [
+    ["", "_", ""],
+    ["   ", "_", ""],
+    ["!@#$%^", "_", ""],
+    ["abc123", "_", "abc123"],
+    ["__a_B___C!@#d$%^", "_", "a_b_c_d"],
+    ["Hello, world!", "-", "hello-world"],
+    ["Здравей, свят!", "-", "zdravei-svqt"],
+    ["ЗДРАВЕЙ, СВЯТ 123", "", "zdraveisvqt123"],
+    ["Hola, ¿cómo estás?", "-", "hola-como-estas"],
+    ["Αχιλλέας Αικατερίνη", ".", "achilleas.aikaterini"],
+  ];
+
+  for (const [i, [value, delimiter, expected]] of scenarios.entries()) {
+    test(`${i}_${JSON.stringify(value)}`, () => {
+      expect(slugify(value, delimiter)).toBe(expected);
     });
   }
 });

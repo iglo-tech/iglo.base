@@ -2,7 +2,7 @@
 //
 // The endpoints are golang.org/x/oauth2/facebook's Endpoint.
 
-import { AuthUser, BaseProvider, expiryOf } from "@/oauth2/base-provider";
+import { AuthUser, BaseProvider, expiryOf, toUsername } from "@/oauth2/base-provider";
 import { decodeFields, decodeNested, decodeRawUser } from "@/oauth2/user-fields";
 import type { Token } from "@/oauth2/token";
 import { anyType, stringType } from "@/tools/types/go-json";
@@ -41,6 +41,7 @@ export class Facebook extends BaseProvider {
     return new AuthUser({
       id: extracted.id,
       name: extracted.name,
+      username: toUsername(extracted.name),
       email: extracted.email,
       avatarURL: pictureData.url,
       rawUser,

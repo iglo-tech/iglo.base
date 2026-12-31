@@ -690,8 +690,8 @@ describe("RecordGetUnsavedFiles", () => {
   });
 
   const scenarios: Array<[string, string]> = [
-    ["", "null"],
-    ["title", "null"],
+    ["", "[]"],
+    ["title", "[]"],
     [
       "files",
       `[{"name":"f1","originalName":"f1","size":4},{"name":"f2","originalName":"f2","size":4}]`,
@@ -704,9 +704,10 @@ describe("RecordGetUnsavedFiles", () => {
 
   for (const [i, [key, expected]] of scenarios.entries()) {
     test(`${i} ${JSON.stringify(key)}`, () => {
-      // json.FormatNilSliceAsNull(true): Go's nil slice is null
       expect(marshal(record.getUnsavedFiles(key))).toBe(expected);
       expect(marshal(record.getUploadedFiles(key))).toBe(expected);
+      expect(Array.isArray(record.getUnsavedFiles(key))).toBe(true);
+      expect(Array.isArray(record.getUploadedFiles(key))).toBe(true);
     });
   }
 });

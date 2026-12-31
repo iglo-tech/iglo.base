@@ -10,10 +10,6 @@
 // run the same steps. Go's map of failed expands is a Map in insertion
 // order.
 //
-// Not ported: the log.Printf deprecation notice of the old
-// `collection(field)` back-relation syntax (the syntax itself is
-// supported).
-
 import type { Collection } from "@/collections/collection-model";
 import { exists, inExp, newExp } from "@/db/dbx/expression";
 import { goQuote } from "@/fields/field";
@@ -36,15 +32,12 @@ const maxNestedRels = 6;
 
 // ExpandFetchFunc defines the function that is used to fetch the expanded relation records.
 export type ExpandFetchFunc = (
-  relCollection: Collection,
+  relField: RelationField,
   relIds: Array<string>,
 ) => Promise<Array<Record>>;
 
 // The synchronous ExpandFetchFunc of expandRecordSync.
-export type ExpandFetchSyncFunc = (
-  relCollection: Collection,
-  relIds: Array<string>,
-) => Array<Record>;
+export type ExpandFetchSyncFunc = (relField: RelationField, relIds: Array<string>) => Array<Record>;
 
 // a step of the expand: yields the reads' results, a promise when async
 type ExpandStep<T> = Generator<Array<Record> | Array<unknown> | Promise<unknown>, T, unknown>;
@@ -165,18 +158,22 @@ const indirectExpandRegex = /^(\w+)_via_(\w+)$/;
 // the default fetchFunc: all relation records (FindRecordsByIds, read
 // through the async resolvers)
 function defaultFetchFunc(app: RecordsApp): ExpandFetchFunc {
-  return (relCollection, relIds) =>
-    recordQuery(app, relCollection)
+  return (relField, relIds) => {
+    const relCollection = getCollectionByModelOrIdentifier(app, relField.collectionId);
+    return recordQuery(app, relCollection)
       .andWhere(inExp(relCollection.name + ".id", ...relIds))
       .allAsync<Record>(recordsTarget);
+  };
 }
 
 // the default fetchFunc of expandRecordSync
 function defaultFetchSyncFunc(app: RecordsApp): ExpandFetchSyncFunc {
-  return (relCollection, relIds) =>
-    recordQuery(app, relCollection)
+  return (relField, relIds) => {
+    const relCollection = getCollectionByModelOrIdentifier(app, relField.collectionId);
+    return recordQuery(app, relCollection)
       .andWhere(inExp(relCollection.name + ".id", ...relIds))
       .all<Record>(recordsTarget);
+  };
 }
 
 // Go's sql Scan of a column into a string
@@ -214,7 +211,6 @@ function* expandRecordsPath(
   const mainCollection = (records[0] as Record).collection();
 
   let relField: RelationField | null;
-  let relCollection: Collection;
 
   const dot = expandPath.indexOf(".");
   const parts = dot < 0 ? [expandPath] : [expandPath.slice(0, dot), expandPath.slice(dot + 1)];
@@ -224,6 +220,13 @@ function* expandRecordsPath(
   const matches = part0.includes("(")
     ? indirectExpandRegexOld.exec(part0)
     : indirectExpandRegex.exec(part0);
+
+  if (part0.includes("(") && matches !== null && matches.length === 3) {
+    app.logger.warn("Deprecated expand format", {
+      current: matches[0],
+      recommended: (matches[1] as string) + "_via_" + (matches[2] as string),
+    });
+  }
 
   if (matches !== null && matches.length === 3) {
     const backName = matches[1] as string;
@@ -278,11 +281,11 @@ function* expandRecordsPath(
     relField.name = part0;
     relField.maxSelect = 2_147_483_647;
     relField.collectionId = indirectRel.id;
+    relField.hidden = indirectRelField.getHidden();
     const [, ok] = findSingleColumnUniqueIndex(indirectRel.indexes, indirectRelField.name);
     if (ok) {
       relField.maxSelect = 1;
     }
-    relCollection = indirectRel;
   } else {
     // direct relation
     const field = mainCollection.fields.getByName(part0);
@@ -292,17 +295,6 @@ function* expandRecordsPath(
         `couldn't find relation field ${goQuote(part0)} in collection ${goQuote(mainCollection.name)}`,
       );
     }
-
-    let found: Collection | null;
-    try {
-      found = getCollectionByModelOrIdentifier(app, relField.collectionId);
-    } catch {
-      found = null;
-    }
-    if (found === null) {
-      throw new Error(`couldn't find related collection ${goQuote(relField.collectionId)}`);
-    }
-    relCollection = found;
   }
 
   // ---------------------------------------------------------------
@@ -321,7 +313,7 @@ function* expandRecordsPath(
   }
 
   // fetch rels
-  const rels = (yield fetch(relCollection, relIds)) as Array<Record>;
+  const rels = (yield fetch(relField, relIds)) as Array<Record>;
 
   // expand nested fields
   if (parts.length > 1) {

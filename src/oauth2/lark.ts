@@ -4,7 +4,7 @@
 // former is used in China and the latter in the other regions. feishu.cn is
 // the default, matching Lark's official SDK.
 
-import { AuthUser, BaseProvider, expiryOf } from "@/oauth2/base-provider";
+import { AuthUser, BaseProvider, expiryOf, toUsername } from "@/oauth2/base-provider";
 import { decodeFields, decodeNested, decodeRawUser } from "@/oauth2/user-fields";
 import type { Token } from "@/oauth2/token";
 import { anyType, stringType } from "@/tools/types/go-json";
@@ -35,6 +35,7 @@ export class Lark extends BaseProvider {
     return new AuthUser({
       id: info.union_id,
       name: info.name,
+      username: toUsername(info.name),
       avatarURL: info.avatar_url,
       rawUser,
       accessToken: token.accessToken,

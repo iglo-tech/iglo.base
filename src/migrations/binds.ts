@@ -1,6 +1,6 @@
-// Upstream: plugins/jsvm/binds.go (BindCore, BindDbx, BindSecurity, BindOS,
-// BindFilepath, registerFactoryAsConstructor, structConstructor,
-// structConstructorUnmarshal)
+// Upstream: plugins/jsvm/binds.go (BindCore, BindDbx, BindSecurity,
+// BindInflector, BindOS, BindFilepath, registerFactoryAsConstructor,
+// structConstructor, structConstructorUnmarshal)
 //
 // The globals of a migration file, for one node:vm context. The list of
 // provided and missing globals, with the reason for each missing one, is
@@ -142,6 +142,8 @@ import {
   validateTrustedProxy,
 } from "@/settings/settings-model";
 import type { RateLimitRule, RateLimitsConfig } from "@/settings/settings-model";
+import { camelize, sentenize, slugify, snakecase, ucFirst } from "@/tools/inflector/inflector";
+import { singularize } from "@/tools/inflector/singularize";
 import { equal, hs256, hs512, md5, sha256, sha512 } from "@/tools/security/crypto";
 import { encryptSync } from "@/tools/security/encrypt";
 import { StdEncoding } from "@/tools/security/base64";
@@ -1180,6 +1182,29 @@ function bindSecurity(scope: MigrationObject, m: Membrane, c: BindConfig): void 
   );
 }
 
+// BindInflector
+function bindInflector(scope: MigrationObject, m: Membrane): void {
+  scope.$inflector = goNamespace(
+    m,
+    {
+      ucFirst,
+      sentenize,
+      snakecase,
+      camelize,
+      slugify,
+      singularize,
+    },
+    {
+      ucFirst: "s",
+      sentenize: "s",
+      snakecase: "s",
+      camelize: "s",
+      slugify: "s,s",
+      singularize: "s",
+    },
+  );
+}
+
 const goErrnoTexts = {
   EACCES: "permission denied",
   EEXIST: "file exists",
@@ -1416,6 +1441,7 @@ export function bindAll(sandbox: MigrationObject, context: Context, c: BindConfi
   bindCore(sandbox, m, models, blank, c);
   bindDbx(sandbox, m);
   bindSecurity(sandbox, m, c);
+  bindInflector(sandbox, m);
   bindOS(sandbox, m, c);
   bindFilepath(sandbox, m);
   bindMissing(sandbox, m);

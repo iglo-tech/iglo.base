@@ -1,6 +1,6 @@
 // Upstream: tools/auth/notion.go
 
-import { AuthUser, BaseProvider, expiryOf } from "@/oauth2/base-provider";
+import { AuthUser, BaseProvider, expiryOf, toUsername } from "@/oauth2/base-provider";
 import { decodeFields, decodeNested, decodeRawUser } from "@/oauth2/user-fields";
 import type { Token } from "@/oauth2/token";
 import { anyType, stringType } from "@/tools/types/go-json";
@@ -62,6 +62,7 @@ export class Notion extends BaseProvider {
     return new AuthUser({
       id: owned.id,
       name: owned.name,
+      username: toUsername(owned.name),
       email: person.email,
       avatarURL: owned.avatar_url,
       rawUser,

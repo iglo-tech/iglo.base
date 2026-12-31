@@ -31,8 +31,9 @@ import type { TestCollectionsApp } from "@test/collections/app";
 // (null: the default fetch, all relation records)
 type FetchFactory = (app: RecordsApp) => ExpandFetchFunc | null;
 
-// func(c *core.Collection, ids []string) { return app.FindRecordsByIds(c.Id, ids, nil) }
-const findByIds: FetchFactory = (app) => async (c, ids) => findRecordsByIds(app, c.id, ids);
+// func(relField *core.RelationField, ids []string) { return app.FindRecordsByIds(relField.CollectionId, ids, nil) }
+const findByIds: FetchFactory = (app) => async (relField, ids) =>
+  findRecordsByIds(app, relField.collectionId, ids);
 
 // func(...) { return nil, errors.New("test error") }
 const failingFetch: FetchFactory = () => async () => {

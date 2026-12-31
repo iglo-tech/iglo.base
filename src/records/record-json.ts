@@ -14,7 +14,12 @@
 // field named like one of the helper members) has no layout and the record
 // is written through the generic path.
 
-import { FieldNameCollectionId, FieldNameCollectionName, FieldNameExpand } from "@/fields/field";
+import {
+  FieldNameCollectionId,
+  FieldNameCollectionName,
+  FieldNameExpand,
+  FieldNameTokenKeyChanged,
+} from "@/fields/field";
 import type { Field } from "@/fields/field";
 import type { FieldsList } from "@/collections/fields-list";
 
@@ -92,6 +97,13 @@ function build(fields: Iterable<Field>): Entry {
   }
   for (const name of [FieldNameCollectionId, FieldNameCollectionName, FieldNameExpand]) {
     members.push({ quoted: `"${name}"`, name, fieldIndex: -1 });
+  }
+  if (!seen.has(FieldNameTokenKeyChanged)) {
+    members.push({
+      quoted: `"${FieldNameTokenKeyChanged}"`,
+      name: FieldNameTokenKeyChanged,
+      fieldIndex: -1,
+    });
   }
   members.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return { fields: list, names, layout: { members } };

@@ -134,7 +134,7 @@ export const cronsList: Suite = {
       expectedStatus: 200,
       expectedContent: [
         `{"id":"__pbLogsCleanup__","expression":"0 */6 * * *"}`,
-        `{"id":"__pbDBOptimize__","expression":"0 0 * * *"}`,
+        `{"id":"__pbDBOptimize__","expression":"0 */12 * * *"}`,
         `{"id":"__pbMFACleanup__","expression":"0 * * * *"}`,
         `{"id":"__pbOTPCleanup__","expression":"0 * * * *"}`,
       ],

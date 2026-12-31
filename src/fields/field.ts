@@ -64,6 +64,7 @@ export const FieldNameEmail = "email";
 export const FieldNameEmailVisibility = "emailVisibility";
 export const FieldNameVerified = "verified";
 export const FieldNameTokenKey = "tokenKey";
+export const FieldNameTokenKeyChanged = "tokenKeyChanged";
 export const FieldNamePassword = "password";
 
 // SystemDynamicFieldNames returns special internal field names that are
