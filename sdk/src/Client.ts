@@ -17,6 +17,7 @@ import { BatchService } from "@sdk/services/BatchService";
 import type { RecordModel } from "@sdk/tools/dtos";
 import { normalizeUnknownQueryParams, serializeQueryParams } from "@sdk/tools/options";
 import type { SendOptions, FileOptions, RecordOptions } from "@sdk/tools/options";
+import { unrefTimer } from "@sdk/tools/timers";
 import { isFormData, convertToFormDataIfNeeded } from "@sdk/tools/formdata";
 
 // @todo remove after upgrading the Node.js dev setup
@@ -34,6 +35,16 @@ export interface BeforeSendResult {
   url?: string;
   options?: LooseObject;
 }
+
+/** The longest delay `setTimeout` takes (2^31 - 1 ms, about 24.8 days). */
+const MAX_TIMER_MS = 2_147_483_647;
+/** How long before its expiry the auth token is refreshed. */
+const AUTH_REFRESH_BEFORE_EXPIRY_MS = 6000;
+/**
+ * Auto refreshes are at least this far apart, for a device clock that is ahead of the server's.
+ * It is below the shortest token lifetime that the server accepts (10s).
+ */
+const MIN_AUTH_REFRESH_INTERVAL_MS = 5000;
 
 /**
  * PocketBase JS Client.
@@ -139,35 +150,8 @@ export default class Client {
 
     this.autoAuthRefreshOnChangeRemoveFunc?.();
     this.autoAuthRefreshOnChangeRemoveFunc = store.onChange(() => {
-      clearTimeout(this.autoAuthRefreshTimeoutId);
-      this.autoAuthRefreshTimeoutId = undefined;
-
-      if (this.enableRealtimeAuthChange && this.realtime?.isConnected) {
-        this.realtime?.reconnect().catch(() => {});
-      }
-
-      if (!this.enableAutoAuthRefresh || !store.isValid) {
-        return;
-      }
-
-      const payload = store.tokenPayload;
-      if (
-        typeof payload.exp !== "number" ||
-        payload.refreshable === false ||
-        !payload.collectionId
-      ) {
-        return;
-      }
-
-      const remaining = Math.min(payload.exp * 1000 - Date.now(), 2_147_483_647);
-      this.autoAuthRefreshTimeoutId = setTimeout(
-        () => {
-          void this.collection(payload.collectionId as string)
-            .authRefresh(this.autoAuthRefreshOptions)
-            .catch(() => {});
-        },
-        Math.max(0, remaining - 6000),
-      );
+      this.scheduleAuthRefresh();
+      this.syncRealtimeAuth();
     }, true);
   }
 
@@ -221,9 +205,9 @@ export default class Client {
   private enableAutoCancellation: boolean = true;
   private enableAutoClearAuthStore: boolean = true;
   private enableAutoAuthRefresh: boolean = true;
-  protected enableRealtimeAuthChange: boolean = true;
   private autoAuthRefreshTimeoutId?: ReturnType<typeof setTimeout>;
   private autoAuthRefreshOptions: RecordOptions = {};
+  private lastAutoAuthRefreshAt: number = -Infinity;
   private autoAuthRefreshOnChangeRemoveFunc?: () => void;
 
   constructor(baseURL = "/", authStore?: BaseAuthStore | null, lang = "en-US") {
@@ -301,33 +285,18 @@ export default class Client {
     return this;
   }
 
-  /** Automatically refreshes a valid, refreshable auth token 6 seconds before it expires. */
+  /**
+   * Enable or disable the auto authentication refresh requests that
+   * are sent 6s before the current auth store token expires.
+   *
+   * Note that the auto auth refresh works only if the loaded auth
+   * store token is not expired and it is normal refreshable token
+   * (aka. it is not impersonate token).
+   */
   autoAuthRefresh(enable = true): Client {
     this.enableAutoAuthRefresh = !!enable;
-    clearTimeout(this.autoAuthRefreshTimeoutId);
-    this.autoAuthRefreshTimeoutId = undefined;
-    if (!this.enableAutoAuthRefresh) {
-      return this;
-    } else {
-      const store = this.authStore;
-      const payload = store.tokenPayload;
-      if (
-        store.isValid &&
-        typeof payload.exp === "number" &&
-        payload.refreshable !== false &&
-        payload.collectionId
-      ) {
-        const remaining = Math.min(payload.exp * 1000 - Date.now(), 2_147_483_647);
-        this.autoAuthRefreshTimeoutId = setTimeout(
-          () => {
-            void this.collection(payload.collectionId as string)
-              .authRefresh(this.autoAuthRefreshOptions)
-              .catch(() => {});
-          },
-          Math.max(0, remaining - 6000),
-        );
-      }
-    }
+    this.scheduleAuthRefresh();
+
     return this;
   }
 
@@ -537,6 +506,9 @@ export default class Client {
       options.body = JSON.stringify(options.body);
     }
 
+    // the session that the request belongs to
+    const sessionToken = this.authStore.token;
+
     // early throw an abort error in case the request was already cancelled
     const fetchFunc = options.fetch || fetch;
 
@@ -582,12 +554,58 @@ export default class Client {
         })
         // oxlint-disable-next-line typescript/use-unknown-in-catch-callback-variable -- the rejection value is read as an Error or ClientResponseError; unknown needs a cast that the rule forbids
         .catch((error: ClientResponseError) => {
-          if (this.enableAutoClearAuthStore && error.status == 401) {
+          if (
+            this.enableAutoClearAuthStore &&
+            error.status == 401 &&
+            // a late 401 must not end a session that started in the meantime
+            this.authStore.token === sessionToken
+          ) {
             this.authStore.clear();
           }
 
           throw error;
         })
+    );
+  }
+
+  /** Brings the realtime connection in line with the auth store after each change of it. */
+  protected syncRealtimeAuth(): void {
+    // not set yet while the constructor assigns the initial store
+    this.realtime?.syncAuth();
+  }
+
+  /** Replaces the pending auto refresh (if any) with one for the current auth store token. */
+  private scheduleAuthRefresh(): void {
+    clearTimeout(this.autoAuthRefreshTimeoutId);
+    this.autoAuthRefreshTimeoutId = undefined;
+
+    const store = this.authStore;
+    const { exp, refreshable, collectionId } = store.tokenPayload;
+    if (
+      !this.enableAutoAuthRefresh ||
+      !store.isValid ||
+      typeof exp !== "number" ||
+      refreshable === false ||
+      typeof collectionId !== "string" ||
+      !collectionId
+    ) {
+      return;
+    }
+
+    const now = Date.now();
+    const sinceLast = Math.max(0, now - this.lastAutoAuthRefreshAt);
+    const delay = Math.max(
+      Math.min(exp * 1000 - now, MAX_TIMER_MS) - AUTH_REFRESH_BEFORE_EXPIRY_MS,
+      MIN_AUTH_REFRESH_INTERVAL_MS - sinceLast,
+      0,
+    );
+    this.autoAuthRefreshTimeoutId = unrefTimer(
+      setTimeout(() => {
+        this.lastAutoAuthRefreshAt = Date.now();
+        this.collection(collectionId)
+          .authRefresh(this.autoAuthRefreshOptions)
+          .catch(() => {});
+      }, delay),
     );
   }
 

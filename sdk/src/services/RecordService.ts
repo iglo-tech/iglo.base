@@ -2,6 +2,7 @@
 import type { Loose, LooseObject } from "@sdk/tools/loose";
 import Client from "@sdk/Client";
 import { ClientResponseError } from "@sdk/ClientResponseError";
+import { RealtimeService } from "@sdk/services/RealtimeService";
 import type { UnsubscribeFunc } from "@sdk/services/RealtimeService";
 import { BaseAuthStore } from "@sdk/stores/BaseAuthStore";
 import type { AuthRecord } from "@sdk/stores/BaseAuthStore";
@@ -313,7 +314,7 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
     responseData: LooseObject,
     options: SendOptions,
   ): RecordAuthResponse<T> {
-    const record = this.decode((responseData?.record || {}) as JsonObject);
+    const result = this.decodeAuthResponse<T>(responseData);
 
     this.client["autoAuthRefreshOptions"] = {
       fields:
@@ -324,7 +325,13 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
         (typeof options.query?.expand === "string" ? options.query.expand : undefined),
     };
 
-    this.client.authStore.save(responseData?.token as string, record as AuthRecord);
+    this.client.authStore.save(result.token, result.record as AuthRecord);
+
+    return result;
+  }
+
+  private decodeAuthResponse<T = M>(responseData: LooseObject): RecordAuthResponse<T> {
+    const record = this.decode((responseData?.record || {}) as JsonObject);
 
     return Object.assign({}, responseData, {
       // normalize common fields
@@ -614,9 +621,10 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
     }
 
     // initialize a one-off realtime service
-    const oneoffClient = new Client(this.client.baseURL, new BaseAuthStore(), this.client.lang);
-    oneoffClient.authStore.save(this.client.authStore.token, this.client.authStore.record);
-    const realtime = oneoffClient.realtime;
+    //
+    // note: only the client's own `realtime` follows auth changes, so this one keeps its client ID,
+    // which is the OAuth2 state, and there is no second client with a copy of the session
+    const realtime = new RealtimeService(this.client);
 
     function cleanup() {
       eagerDefaultPopup?.close();
@@ -782,9 +790,18 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
       query,
     );
 
+    const store = this.client.authStore;
+    const token = store.token;
+
     return this.client
       .send<LooseObject>(this.baseCollectionPath + "/auth-refresh", options)
-      .then((data) => this.authResponse<T>(data, options));
+      .then((data) => {
+        // the session ended or was replaced while the refresh was in flight: don't restore it
+        if (this.client.authStore !== store || store.token !== token) {
+          return this.decodeAuthResponse<T>(data);
+        }
+        return this.authResponse<T>(data, options);
+      });
   }
 
   /**

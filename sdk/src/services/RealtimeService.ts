@@ -4,6 +4,7 @@ import { ClientResponseError } from "@sdk/ClientResponseError";
 import { FetchEventSource } from "@sdk/services/FetchEventSource";
 import type { RealtimeEventSource } from "@sdk/services/FetchEventSource";
 import { BaseService } from "@sdk/services/BaseService";
+import { getTokenPayload } from "@sdk/tools/jwt";
 import { normalizeUnknownQueryParams } from "@sdk/tools/options";
 import type { SendOptions } from "@sdk/tools/options";
 
@@ -13,6 +14,16 @@ interface promiseCallbacks {
 }
 
 type Subscriptions = { [key: string]: Array<EventListener> };
+
+/**
+ * Whether both tokens are for the same auth record, as the server compares them for a live
+ * connection (`isSameAuth` in apis/realtime.go).
+ */
+function isSameAuth(a: string, b: string): boolean {
+  const from = getTokenPayload(a);
+  const to = getTokenPayload(b);
+  return !!from.id && from.id === to.id && from.collectionId === to.collectionId;
+}
 
 export type UnsubscribeFunc = () => Promise<void>;
 
@@ -39,6 +50,12 @@ export class RealtimeService extends BaseService {
   // opens and does nothing once it differs: the connection was closed, or replaced by a new one
   // (a `reconnect()` while the subscriptions are being sent, for example).
   private connectionGeneration: number = 0;
+  // The auth store token that this connection's subscriptions were last sent with ("" for a guest,
+  // undefined before the first submit). The server keeps the connection's authorization from it.
+  private submittedToken?: string;
+  // Set by `reconnect()` until the new connection is up: a failed attempt is then retried in the
+  // background, as after a dropped connection, instead of ending the subscriptions.
+  private isReplacingConnection: boolean = false;
 
   /**
    * Returns whether the realtime connection has been established.
@@ -118,6 +135,16 @@ export class RealtimeService extends BaseService {
     } else {
       // only register the listener
       this.eventSource?.addEventListener(key, listener);
+
+      // the topic may still be on its way to the server, or be sent again with a new authorization
+      if (this.isProcessingPendingSubmits || this.pendingSubmits.length) {
+        await this.submitSubscriptions();
+      }
+    }
+
+    // an auth change replaced the connection while the subscriptions were being sent
+    if (this.pendingConnects.length && !this.reconnectAttempts) {
+      await this.connect();
     }
 
     return async (): Promise<void> => {
@@ -147,11 +174,12 @@ export class RealtimeService extends BaseService {
    * sign in), so a different user or a sign-out needs a new connection
    * (docs/design/13-ssr.md, "Browser client and realtime").
    *
-   * The new connection is opened the way a dropped one is reopened: its first attempt waits the
-   * first backoff step, and a failed attempt retries in the background with the usual backoff
-   * (`connectErrorHandler`). Unlike a dropped connection, it does not call `onDisconnect`, since
-   * nothing went wrong on the network or the server. The returned promise resolves when the
-   * reconnect is scheduled, not when the new connection is up. A no-op without subscriptions.
+   * The new connection is opened at once, and a `subscribe()` made in the meantime resolves when
+   * the server has its subscription. A failed attempt retries in the background with the backoff
+   * of a dropped connection (`connectErrorHandler`). Unlike a dropped connection, it does not call
+   * `onDisconnect`, since nothing went wrong on the network or the server. The returned promise
+   * resolves when the reconnect has started, not when the new connection is up. A no-op without
+   * subscriptions.
    */
   reconnect(): Promise<void> {
     if (!this.hasSubscriptionListeners()) {
@@ -159,8 +187,50 @@ export class RealtimeService extends BaseService {
       return Promise.resolve();
     }
     this.disconnect(true, false);
-    this.scheduleReconnect();
+    this.reconnectAttempts = 0;
+    this.isReplacingConnection = true;
+    // a pending connect makes `subscribe()` wait for this connection
+    this.pendingConnects.push({ resolve: () => {}, reject: () => {} });
+    const generation = this.connectionGeneration;
+    queueMicrotask(() => {
+      if (generation === this.connectionGeneration) {
+        this.initConnect();
+      }
+    });
     return Promise.resolve();
+  }
+
+  /**
+   * Brings the connection's authorization in line with the auth store. Called by the client after
+   * each change of the store.
+   *
+   * The server accepts a sign-in on a guest's connection and a new token for the same record, so
+   * these send the subscriptions again on the same connection and no event is lost. A different
+   * record or a sign-out needs a new connection.
+   */
+  syncAuth(): void {
+    const token = this.client.authStore.token;
+    if (
+      // the first submit of a connection reads the auth store itself
+      this.submittedToken === undefined ||
+      // a record change without a new token: the server updates the connection's record itself
+      this.submittedToken === token
+    ) {
+      return;
+    }
+
+    if (this.submittedToken && !isSameAuth(this.submittedToken, token)) {
+      void this.reconnect();
+      return;
+    }
+
+    const generation = this.connectionGeneration;
+    this.resubmit().catch(() => {
+      // refused or failed: the connection still has the old authorization
+      if (generation === this.connectionGeneration) {
+        void this.reconnect();
+      }
+    });
   }
 
   /**
@@ -392,6 +462,7 @@ export class RealtimeService extends BaseService {
     // optimistic update
     this.addAllSubscriptionListeners();
     this.lastSentSubscriptions = this.getNonEmptySubscriptionKeys();
+    this.submittedToken = this.client.authStore.token;
     this.subscriptionRequest = new AbortController();
 
     return (
@@ -410,6 +481,7 @@ export class RealtimeService extends BaseService {
           if ((error as { isAbort?: boolean } | null | undefined)?.isAbort) {
             return; // silently ignore aborted pending requests
           }
+          this.lastSentSubscriptions = []; // not accepted: the next submit sends them again
           throw error;
         })
     );
@@ -541,6 +613,7 @@ export class RealtimeService extends BaseService {
           // reset connect meta
           this.pendingConnects = [];
           this.reconnectAttempts = 0;
+          this.isReplacingConnection = false;
           clearTimeout(this.reconnectTimeoutId);
           clearTimeout(this.connectTimeoutId);
 
@@ -576,7 +649,7 @@ export class RealtimeService extends BaseService {
 
     if (
       // wasn't previously connected -> direct reject
-      (!this.clientId && !this.reconnectAttempts) ||
+      (!this.clientId && !this.reconnectAttempts && !this.isReplacingConnection) ||
       // was previously connected but the max reconnection limit has been reached
       this.reconnectAttempts > this.maxReconnectAttempts
     ) {
@@ -595,8 +668,8 @@ export class RealtimeService extends BaseService {
 
   /**
    * Schedules the next connection attempt after the backoff step for the current attempt count,
-   * and counts the attempt. Shared by a dropped connection and by `reconnect()`, so both retry
-   * the same way.
+   * and counts the attempt. Shared by a dropped connection and by a failed `reconnect()`, so both
+   * retry the same way.
    */
   private scheduleReconnect(): void {
     const timeout =
@@ -635,9 +708,11 @@ export class RealtimeService extends BaseService {
     this.eventSource = null;
     this.clientId = "";
     this.lastSentSubscriptions = [];
+    this.submittedToken = undefined;
 
     if (!fromReconnect) {
       this.reconnectAttempts = 0;
+      this.isReplacingConnection = false;
 
       // resolve any remaining connect promises
       //

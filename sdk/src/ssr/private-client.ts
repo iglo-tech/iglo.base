@@ -105,6 +105,13 @@ class ServiceClient extends PrivateClient {
     this.autoClearAuthStore(false);
   }
 
+  /** A cleared store is not a guest here: the next request signs in again, as the same worker. */
+  protected override syncRealtimeAuth(): void {
+    if (this.authStore.token) {
+      super.syncRealtimeAuth();
+    }
+  }
+
   async #authorize(): Promise<void> {
     const { collection, identity, password, fetch, autoRefreshThreshold = 60 } = this.#options;
     // Keep renewal independent of send() and never put a stale bearer on a password login.

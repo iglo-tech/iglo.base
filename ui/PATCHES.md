@@ -44,3 +44,9 @@ This directory is upstream PocketBase v0.44.0's `ui/` (commit `150266e5f3e444a47
 ## File defaults
 
 19. **`src/collections/addCollectionFieldButton.js`, `src/base/fieldSettings.js`, `src/collections/collectionUpsertModal.js`** enable Protected on a new file, a copied field and the file fields of a duplicated collection. Editing a stored public field preserves its setting.
+
+## Differences without an effect
+
+20. **`README.md`:** the note about the undocumented UI kit is a GitHub `[!WARNING]` block instead of a quote with an emoji.
+21. **`src/router.js`:** `function(path, handler)` without the space after `function`, in `guestOnly` and `superuserOnly`.
+22. **`src/logs/logsList.js`:** upstream's comment "prevents new logs to constantly push the old ones to later pages" is missing.

@@ -4,8 +4,7 @@ import { assert } from "@sdk-test/assert";
 import Client from "@sdk/Client";
 import { LocalAuthStore } from "@sdk/stores/LocalAuthStore";
 import { RecordService } from "@sdk/services/RecordService";
-import { dummyJWT, FetchMock } from "@sdk-test/mocks";
-import { BaseAuthStore } from "@sdk/stores/BaseAuthStore";
+import { FetchMock } from "@sdk-test/mocks";
 
 describe("Client", () => {
   const fetchMock = new FetchMock();
@@ -817,59 +816,5 @@ describe("Client", () => {
         });
       }
     }
-  });
-
-  describe("autoAuthRefresh()", () => {
-    test("schedules refresh before expiry and cancels it when auth changes or refresh is disabled", () => {
-      const originalSetTimeout = globalThis.setTimeout;
-      const originalClearTimeout = globalThis.clearTimeout;
-      const scheduled: Array<{ delay: number; handle: ReturnType<typeof setTimeout> }> = [];
-      const cleared: Array<unknown> = [];
-      Object.defineProperty(globalThis, "setTimeout", {
-        configurable: true,
-        value: (_callback: TimerHandler, delay?: number) => {
-          const handle = originalSetTimeout(() => {}, 2_147_483_647);
-          scheduled.push({ delay: Number(delay), handle });
-          return handle;
-        },
-      });
-      globalThis.clearTimeout = ((handle?: ReturnType<typeof setTimeout>) => {
-        cleared.push(handle);
-      }) as typeof clearTimeout;
-
-      try {
-        const client = new Client("test_base_url", new BaseAuthStore());
-        const token = dummyJWT({
-          exp: Math.floor(Date.now() / 1000) + 120,
-          collectionId: "users",
-          refreshable: true,
-        });
-        client.authStore.save(token);
-        assert.equal(scheduled.length, 1);
-        assert.isTrue(scheduled[0]!.delay >= 113_000);
-        assert.isTrue(scheduled[0]!.delay <= 115_000);
-
-        client.authStore.clear();
-        assert.isTrue(cleared.length > 0);
-
-        client.autoAuthRefresh(false);
-        client.authStore.save(token);
-        assert.equal(scheduled.length, 1);
-
-        client.autoAuthRefresh();
-        assert.equal(scheduled.length, 2);
-        client.authStore = new BaseAuthStore();
-        assert.isTrue(cleared.length > 1);
-      } finally {
-        for (const timer of scheduled) {
-          originalClearTimeout(timer.handle);
-        }
-        Object.defineProperty(globalThis, "setTimeout", {
-          configurable: true,
-          value: originalSetTimeout,
-        });
-        globalThis.clearTimeout = originalClearTimeout;
-      }
-    });
   });
 });

@@ -74,11 +74,17 @@ export class SuperuserClient extends Client {
         );
       }
     } else if (this._options.email && this._options.password) {
-      await this.collection("_superusers").authWithPassword(
-        this._options.email,
-        this._options.password,
-        { autoRefreshThreshold: threshold },
-      );
+      const { email, password } = this._options;
+      await this.collection("_superusers").authWithPassword(email, password);
+      if (threshold) {
+        registerAutoRefresh(
+          this,
+          threshold,
+          () => this.collection("_superusers").authRefresh({ autoRefresh: true }),
+          () =>
+            this.collection("_superusers").authWithPassword(email, password, { autoRefresh: true }),
+        );
+      }
     }
 
     return this;
