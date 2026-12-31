@@ -226,7 +226,7 @@ test("a message to an @oauth2 subscriber does not restart the idle timer", async
   expect(await subscribe(mux, stream.clientId, ["@oauth2"])).toBe(204);
 
   timers.advance(4 * 60 * 1000);
-  const client = findOAuth2RedirectClient(app, stream.clientId, "127.0.0.1");
+  const client = findOAuth2RedirectClient(app, stream.clientId);
   expect(client).toBeDefined();
   sendOAuth2Redirect(
     client as NonNullable<typeof client>,
