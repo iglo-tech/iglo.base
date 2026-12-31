@@ -1259,6 +1259,24 @@ Keep `@iglo.tech/iglo.base/ssr` in server-only modules: `lib/` or `$lib/server/`
 
 Server Components cannot write cookies or headers in Next.js, and other frameworks treat their read-only stores the same way. The adapter tries to write, skips the write without an error, and keeps the refreshed session in memory for that render. Sign-in and sign-out must happen in a route handler, a server action or the request hook, where cookies can be written. In a Server Component, read the session (with `serverSession` in Next.js), and do not expect a new cookie from it.
 
+### Session renewal
+
+The SDK's plain client refreshes its token on a timer (`autoAuthRefresh`, see the [SDK README](../sdk/README.md#auth-auto-refresh)). The clients of this guide have it off, because each one renews its session in its own way:
+
+| Client | Renewal |
+|---|---|
+| `createServerClient` | During a request, when the session needs a check or a refresh. The new token goes into the session cookie. |
+| `createBearerClient` | Never. It validates the caller's token once, for one request. |
+| `createServiceClient` | Before the first request within `autoRefreshThreshold` of the expiry. |
+| `createSuperuserClient` | Before a request within `autoRefreshThreshold` of the expiry, or by signing in again with the password. An API key is never renewed. |
+| `createBrowserClient` | On its own timer, through your app's renew route. |
+
+Do not turn it on with `pb.autoAuthRefresh(true)` on these clients. It would renew the token without the cookie, the session cache or the renew route.
+
+`pb.authStore.tokenPayload` has the decoded claims of the current token, for example `exp`. The signature is not checked, so use it for display, not to decide what a user may do.
+
+An `update()` of the signed-in record that invalidates its tokens (a password change, for example) answers `tokenKeyChanged: true`, and the client clears its store. On a server client this also clears the session cookie, so send the user to the sign-in page, or sign in again with the new password in the same request.
+
 ### Realtime after sign-out
 
 A sign-out in the same page ends the realtime connection's identity at once: the browser client reconnects as a guest. A sign-out in another tab is not seen by this page until its next renewal. The renewal is refused and the page's store is cleared. The page keeps its token until then, which can take up to about half the browser token's lifetime (7.5 minutes by default). To end it sooner, reload the page, or set a shorter `browserTokenDuration`.

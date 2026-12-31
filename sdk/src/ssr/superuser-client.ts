@@ -28,6 +28,7 @@ export class SuperuserClient extends Client {
     // The superuser session is renewed or re-created by this client; a 401 from one request
     // does not clear it (docs/design/13-ssr.md).
     this.autoClearAuthStore(false);
+    this.autoAuthRefresh(false);
   }
 
   /** iglo.base's clock in milliseconds, as the last response's `Date` header read it. */
@@ -73,11 +74,17 @@ export class SuperuserClient extends Client {
         );
       }
     } else if (this._options.email && this._options.password) {
-      await this.collection("_superusers").authWithPassword(
-        this._options.email,
-        this._options.password,
-        { autoRefreshThreshold: threshold },
-      );
+      const { email, password } = this._options;
+      await this.collection("_superusers").authWithPassword(email, password);
+      if (threshold) {
+        registerAutoRefresh(
+          this,
+          threshold,
+          () => this.collection("_superusers").authRefresh({ autoRefresh: true }),
+          () =>
+            this.collection("_superusers").authWithPassword(email, password, { autoRefresh: true }),
+        );
+      }
     }
 
     return this;

@@ -163,11 +163,10 @@ describe("realtime", () => {
     );
     await Bun.sleep(300);
     env.record("events after unsubscribe", topic.length);
-    // The SDK does not re-send subscriptions on sign-in; the server binds
-    // the auth of a client to its last subscription request. A guest
-    // subscribes to a rule-protected collection (no events), signs in, and
-    // subscribes again: that request carries the new auth, and the events of
-    // both topics arrive.
+    // The server binds the auth of a client to its last subscription request.
+    // A guest subscribes to a rule-protected collection (no events) and signs
+    // in: the SDK sends the subscriptions again with the new auth. The next
+    // subscribe resolves after that, and the events of both topics arrive.
     const guarded: Array<unknown> = [];
     const byId: Array<unknown> = [];
     await env.step("subscribe demo3 (guest)", () =>

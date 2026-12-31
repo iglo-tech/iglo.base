@@ -44,6 +44,7 @@ class PrivateClient extends Client {
     }
     this.#fetch = options.fetch;
     this.autoCancellation(false);
+    this.autoAuthRefresh(false);
   }
 
   override send<T = Loose>(path: string, options: SendOptions): Promise<T> {
@@ -102,6 +103,13 @@ class ServiceClient extends PrivateClient {
     this.#options = { ...options };
     this.#clock = options.clock ?? Date.now;
     this.autoClearAuthStore(false);
+  }
+
+  /** A cleared store is not a guest here: the next request signs in again, as the same worker. */
+  protected override syncRealtimeAuth(): void {
+    if (this.authStore.token) {
+      super.syncRealtimeAuth();
+    }
   }
 
   async #authorize(): Promise<void> {

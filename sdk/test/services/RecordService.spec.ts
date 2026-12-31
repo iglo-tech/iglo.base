@@ -63,6 +63,25 @@ describe("RecordService", () => {
       assert.equal(service.client.authStore.record?.expand?.b, 3);
     });
 
+    test("Should clear the AuthStore when an auth record update invalidates its token key", async () => {
+      fetchMock.on({
+        method: "PATCH",
+        url: service.client.buildURL("/api/collections/sub%3D/records/test123"),
+        replyCode: 200,
+        replyBody: { id: "test123", tokenKeyChanged: true },
+      });
+
+      service.client.authStore.save("test_token", {
+        id: "test123",
+        collectionName: "sub=",
+      } as any);
+
+      await service.update("test123", {});
+
+      assert.equal(service.client.authStore.token, "");
+      assert.isNull(service.client.authStore.record);
+    });
+
     test("Should not update the AuthStore record model on matching id but mismatched collection", async () => {
       fetchMock.on({
         method: "PATCH",

@@ -263,14 +263,18 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
         (this.client.authStore.record?.collectionId === this.collectionIdOrName ||
           this.client.authStore.record?.collectionName === this.collectionIdOrName)
       ) {
-        const authExpand = Object.assign({}, this.client.authStore.record.expand);
-        const authRecord = Object.assign({}, this.client.authStore.record, item);
-        if (authExpand) {
-          // for now "merge" only top-level expand
-          authRecord.expand = Object.assign(authExpand, item.expand);
-        }
+        if ((item as RecordModel & { tokenKeyChanged?: boolean }).tokenKeyChanged) {
+          this.client.authStore.clear();
+        } else {
+          const authExpand = Object.assign({}, this.client.authStore.record.expand);
+          const authRecord = Object.assign({}, this.client.authStore.record, item);
+          if (authExpand) {
+            // for now "merge" only top-level expand
+            authRecord.expand = Object.assign(authExpand, item.expand);
+          }
 
-        this.client.authStore.save(this.client.authStore.token, authRecord);
+          this.client.authStore.save(this.client.authStore.token, authRecord);
+        }
       }
 
       return item as T;
@@ -306,10 +310,28 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
   /**
    * Prepare successful collection authorization response.
    */
-  protected authResponse<T = M>(responseData: LooseObject): RecordAuthResponse<T> {
-    const record = this.decode((responseData?.record || {}) as JsonObject);
+  protected authResponse<T = M>(
+    responseData: LooseObject,
+    options: SendOptions,
+  ): RecordAuthResponse<T> {
+    const result = this.decodeAuthResponse<T>(responseData);
 
-    this.client.authStore.save(responseData?.token as string, record as AuthRecord);
+    this.client["autoAuthRefreshOptions"] = {
+      fields:
+        (typeof options.fields === "string" ? options.fields : undefined) ||
+        (typeof options.query?.fields === "string" ? options.query.fields : undefined),
+      expand:
+        (typeof options.expand === "string" ? options.expand : undefined) ||
+        (typeof options.query?.expand === "string" ? options.query.expand : undefined),
+    };
+
+    this.client.authStore.save(result.token, result.record as AuthRecord);
+
+    return result;
+  }
+
+  private decodeAuthResponse<T = M>(responseData: LooseObject): RecordAuthResponse<T> {
+    const record = this.decode((responseData?.record || {}) as JsonObject);
 
     return Object.assign({}, responseData, {
       // normalize common fields
@@ -334,7 +356,11 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
       this.baseCollectionPath + "/oauth2/session",
       { method: "POST", headers: { Authorization: "" }, credentials: "same-origin" },
     );
-    return this.authResponse<T>(result);
+    return this.authResponse<T>(result, {
+      method: "POST",
+      headers: { Authorization: "" },
+      credentials: "same-origin",
+    });
   }
 
   /**
@@ -396,9 +422,12 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
       options,
     );
 
-    const authData = this.authResponse<T>(rawAuthData);
+    const authData = this.authResponse<T>(rawAuthData, options);
 
     if (autoRefreshThreshold && this.isSuperusers) {
+      console.warn(
+        "autoRefreshThreshold is deprecated - since v0.30.0 the client has auth store auto refresh out of the box",
+      );
       registerAutoRefresh(
         this.client,
         autoRefreshThreshold,
@@ -480,7 +509,7 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
 
     return this.client
       .send<LooseObject>(this.baseCollectionPath + "/auth-with-oauth2", options)
-      .then((data) => this.authResponse<T>(data));
+      .then((data) => this.authResponse<T>(data, options));
   }
 
   /**
@@ -592,6 +621,9 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
     }
 
     // initialize a one-off realtime service
+    //
+    // note: only the client's own `realtime` follows auth changes, so this one keeps its client ID,
+    // which is the OAuth2 state, and there is no second client with a copy of the session
     const realtime = new RealtimeService(this.client);
 
     function cleanup() {
@@ -646,6 +678,7 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
               await realtime.subscribe("@oauth2", (e: OAuth2RedirectData) => {
                 void (async () => {
                   const oldState = realtime.clientId;
+                  cleanup();
 
                   try {
                     if (!e.state || oldState !== e.state) {
@@ -757,9 +790,18 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
       query,
     );
 
+    const store = this.client.authStore;
+    const token = store.token;
+
     return this.client
       .send<LooseObject>(this.baseCollectionPath + "/auth-refresh", options)
-      .then((data) => this.authResponse<T>(data));
+      .then((data) => {
+        // the session ended or was replaced while the refresh was in flight: don't restore it
+        if (this.client.authStore !== store || store.token !== token) {
+          return this.decodeAuthResponse<T>(data);
+        }
+        return this.authResponse<T>(data, options);
+      });
   }
 
   /**
@@ -1121,7 +1163,7 @@ export class RecordService<M = RecordModel> extends CrudService<M> {
 
     return this.client
       .send<LooseObject>(this.baseCollectionPath + "/auth-with-otp", options)
-      .then((data) => this.authResponse<T>(data));
+      .then((data) => this.authResponse<T>(data, options));
   }
 
   /**

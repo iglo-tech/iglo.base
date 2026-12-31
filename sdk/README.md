@@ -16,6 +16,9 @@ This is a fork of the [PocketBase JavaScript SDK](https://ganigeorgiev.com/pocke
         - [AsyncAuthStore (_usually used with React Native_)](#asyncauthstore)
         - [Custom auth store](#custom-auth-store)
         - [Common auth store fields and methods](#common-auth-store-fields-and-methods)
+    - [Auth store auto clear](#auth-store-auto-clear)
+    - [Auth auto refresh](#auth-auto-refresh)
+    - [Realtime and auth changes](#realtime-and-auth-changes)
     - [Auto cancellation](#auto-cancellation)
     - [Specify TypeScript definitions](#specify-typescript-definitions)
     - [Custom request options](#custom-request-options)
@@ -231,6 +234,7 @@ BaseAuthStore {
     // base fields
     record:       RecordModel|null // the authenticated auth record
     token:        string  // the authenticated token
+    tokenPayload: Object  // the decoded token payload (empty object if no token); its signature is not verified
     isValid:      boolean // checks if the store has existing and unexpired token
     isSuperuser:  boolean // checks if the store state is for superuser
 
@@ -271,6 +275,33 @@ By default the store is automatically cleared when a request returns a `401` res
 You can disable this behavior with `pb.autoClearAuthStore(false)`.
 
 The server-side clients of `@iglo.tech/iglo.base/ssr`, `createServerClient` and `createSuperuserClient`, are the exception: they keep their store on a `401`, because a `401` from one data call does not end the user's session or the superuser's API key. The browser client, `createBrowserClient` (`@iglo.tech/iglo.base/ssr/browser`), clears its store as described above. The [SSR guide](https://github.com/iglo-tech/iglo.base/blob/main/docs/ssr.md) explains how to replace an expired API key.
+
+A `401` that answers a request of an earlier session (the user signed out, or another one signed in, while it was in flight) does not clear the store.
+
+Changing an auth record's password or email can invalidate its tokens. The response of such an update has `tokenKeyChanged: true` (from servers that support it). When `update()` changed the signed-in record, the client then clears its store, so ask the user to sign in again. The update of any other record leaves the store as it is. If you limit the response with `fields`, include `tokenKeyChanged`. Without it, the next request gets a `401`.
+
+### Auth auto refresh
+
+The client keeps the auth store up to date: it calls `authRefresh()` about 6 seconds before the token expires, with the `expand` and `fields` of the last sign-in. A token that is not refreshable (from `impersonate`) is left alone. A failed refresh is not repeated, and a `401` clears the store as above. The timer does not keep a Node or Bun process running.
+
+You can disable this behavior with `pb.autoAuthRefresh(false)`, and enable it again with `pb.autoAuthRefresh(true)`.
+
+It is off in the clients of `@iglo.tech/iglo.base/ssr` and `/ssr/browser` (`createServerClient`, `createSuperuserClient`, `createBearerClient`, `createServiceClient` and `createBrowserClient`), which renew their sessions in their own way. See the [SSR guide](https://github.com/iglo-tech/iglo.base/blob/main/docs/ssr.md#session-renewal).
+
+### Realtime and auth changes
+
+Active realtime subscriptions follow the auth store. After a sign-in or a new token for the same record, the client sends its subscriptions again on the open connection, so no event is lost. After a sign-out or a switch to another record it opens a new connection, and events in the short time between the two connections are not delivered. A `subscribe()` that you call right after the change resolves when the server has the subscription.
+
+### Differences from the PocketBase SDK
+
+The auth refresh and the realtime reconnect come from the PocketBase SDK v0.30.0. These parts are deliberately different:
+
+- A refresh that is in flight during a sign-out or a user switch does not sign the old user back in. This also applies to your own `authRefresh()` calls: the promise resolves with the answer, but the store keeps its state.
+- A late `401` of an earlier session does not clear the current one.
+- Automatic refreshes are at least 5 seconds apart. With a device clock that is ahead of the server's, or a very short token, the PocketBase SDK repeats them without a pause.
+- An automatic refresh that fails does not cause an unhandled promise rejection.
+- The refresh timer does not keep a Node or Bun process running.
+- A sign-in or a new token for the same record keeps the realtime connection. The PocketBase SDK reconnects on every change of the store.
 
 ### Auto cancellation
 

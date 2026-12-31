@@ -74,6 +74,18 @@ describe("LocalAuthStore", () => {
     });
   });
 
+  describe("get tokenPayload()", () => {
+    test("Should expose decoded JWT payload and return an empty object without a token", () => {
+      const store = new LocalAuthStore();
+      assert.deepEqual(store.tokenPayload, {});
+
+      store.save(
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0ZXN0IjoxMjMsImV4cCI6MTYyNDc4ODAwMH0.WOzXh8TQh6fBXJJlOvHktBuv7D8eSyrYx4_IBj2Deyo",
+      );
+      assert.equal(store.tokenPayload.test, 123);
+    });
+  });
+
   // @deprecated
   describe("get isAdmin()", () => {
     test("Should checks if the stored token is for admin", () => {
