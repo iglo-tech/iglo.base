@@ -1,6 +1,6 @@
 // Upstream: tools/auth/monday.go
 
-import { AuthUser, BaseProvider, expiryOf } from "@/oauth2/base-provider";
+import { AuthUser, BaseProvider, expiryOf, toUsername } from "@/oauth2/base-provider";
 import { decodeFields, decodeNested, decodeRawUser } from "@/oauth2/user-fields";
 import type { Token } from "@/oauth2/token";
 import { anyType, boolType, stringType } from "@/tools/types/go-json";
@@ -50,6 +50,7 @@ export class Monday extends BaseProvider {
     const user = new AuthUser({
       id: me.id,
       name: me.name,
+      username: toUsername(me.name),
       avatarURL: me.photo_small,
       rawUser,
       accessToken: token.accessToken,

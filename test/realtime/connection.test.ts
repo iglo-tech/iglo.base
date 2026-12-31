@@ -26,7 +26,7 @@ import type { Mux } from "@/server/router";
 
 import { openFixtureApp } from "@test/app/app";
 import type { TestApp } from "@test/app/app";
-import { superuserToken } from "@test/scenarios/record-crud";
+import { superuserToken, usersToken } from "@test/scenarios/record-crud";
 import type { JsonObject } from "@test/support/json";
 import { serveTest } from "@test/support/router";
 
@@ -138,19 +138,26 @@ async function subscribe(
   mux: Mux,
   clientId: string,
   subscriptions: Array<string>,
+  token: string | null = superuserToken,
 ): Promise<number> {
   const res = await serveTest(mux, {
     method: "POST",
     target: "/api/realtime",
-    headers: { "content-type": "application/json", Authorization: superuserToken },
+    headers: token
+      ? { "content-type": "application/json", Authorization: token }
+      : { "content-type": "application/json" },
     body: JSON.stringify({ clientId, subscriptions }),
   });
   return res.status;
 }
 
+function filteredTopic(collection: string, filter: string): string {
+  return `${collection}/*?options=${encodeURIComponent(JSON.stringify({ query: { filter } }))}`;
+}
+
 let created = 0;
 
-async function create(mux: Mux, collection: string, data: JsonObject): Promise<void> {
+async function create(mux: Mux, collection: string, data: JsonObject): Promise<Response> {
   const res = await serveTest(mux, {
     method: "POST",
     target: `/api/collections/${collection}/records`,
@@ -158,10 +165,21 @@ async function create(mux: Mux, collection: string, data: JsonObject): Promise<v
     body: JSON.stringify(data),
   });
   expect(res.status).toBe(200);
+  return res;
+}
+
+async function createSchema(mux: Mux, collection: JsonObject): Promise<void> {
+  const res = await serveTest(mux, {
+    method: "POST",
+    target: "/api/collections",
+    headers: { "content-type": "application/json", Authorization: superuserToken },
+    body: JSON.stringify(collection),
+  });
+  expect(res.status).toBe(200);
 }
 
 // demo2 titles are unique
-function createDemo2(mux: Mux): Promise<void> {
+function createDemo2(mux: Mux): Promise<Response> {
   return create(mux, "demo2", { title: `realtime ${++created}` });
 }
 
@@ -199,6 +217,64 @@ test("a delivered message restarts the idle timer", async () => {
   timers.advance(60 * 1000);
   await stream.settle();
   expect(stream.done).toBe(true);
+});
+
+test("a message to an @oauth2 subscriber does not restart the idle timer", async () => {
+  const timers = new FakeTimers();
+  const mux = newRouter(app, { realtime: { timers } }).buildMux();
+  const stream = await Stream.open(mux);
+  expect(await subscribe(mux, stream.clientId, ["@oauth2"])).toBe(204);
+
+  timers.advance(4 * 60 * 1000);
+  const client = findOAuth2RedirectClient(app, stream.clientId, "127.0.0.1");
+  expect(client).toBeDefined();
+  sendOAuth2Redirect(
+    client as NonNullable<typeof client>,
+    new TextEncoder().encode(`{"state":"${stream.clientId}","code":"abc"}`),
+  );
+  await stream.waitFor(2);
+
+  timers.advance(60 * 1000);
+  await stream.settle();
+  expect(stream.done).toBe(true);
+});
+
+test("only superusers can filter realtime subscriptions on hidden fields", async () => {
+  const mux = newRouter(app).buildMux();
+  await createSchema(mux, {
+    name: "rt_hidden_filter",
+    type: "base",
+    listRule: "",
+    viewRule: "",
+    fields: [
+      { name: "title", type: "text" },
+      { name: "secret", type: "text", hidden: true },
+    ],
+  });
+  const topic = filteredTopic("rt_hidden_filter", "secret = 'match'");
+
+  const guest = await Stream.open(mux);
+  expect(await subscribe(mux, guest.clientId, [topic], null)).toBe(204);
+
+  const regular = await Stream.open(mux);
+  expect(await subscribe(mux, regular.clientId, [topic], usersToken)).toBe(204);
+
+  const superuser = await Stream.open(mux);
+  expect(await subscribe(mux, superuser.clientId, [topic])).toBe(204);
+
+  await create(mux, "rt_hidden_filter", { title: "matching", secret: "match" });
+  await create(mux, "rt_hidden_filter", { title: "other", secret: "other" });
+
+  await superuser.waitFor(2);
+  await superuser.settle();
+  await guest.settle();
+  await regular.settle();
+
+  expect(guest.events.length).toBe(1);
+  expect(regular.events.length).toBe(1);
+  expect(superuser.events.length).toBe(2);
+  expect(superuser.events[1]?.data).toContain(`"title":"matching"`);
+  expect(superuser.events[1]?.data).toContain(`"secret":"match"`);
 });
 
 test("the max timeout closes an active stream after 30 minutes", async () => {

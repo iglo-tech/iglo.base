@@ -577,7 +577,12 @@ class RecordBroadcast {
         .from(collection.name)
         .andWhere(new HashExp({ [collection.name + ".id"]: record.id }));
 
-      const resolver = newRequestFieldResolver(app as App, collection, requestInfo, false);
+      const resolver = newRequestFieldResolver(
+        app as App,
+        collection,
+        requestInfo,
+        requestInfo.hasSuperuserAuth(),
+      );
       const expr = filterBuildExpr(filter, resolver, resolver.filterOptions());
 
       q.andWhere(expr);

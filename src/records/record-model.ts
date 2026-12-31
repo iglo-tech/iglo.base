@@ -37,6 +37,7 @@ import {
   FieldNameId,
   FieldNamePassword,
   FieldNameTokenKey,
+  FieldNameTokenKeyChanged,
   idColumn,
   internalCustomFieldKeyPrefix,
   isDriverValuer,
@@ -681,8 +682,8 @@ export class Record extends BaseModel implements FieldRecord, JSONMarshaler {
   // (aka. the current [filesystem.File] values) so that you can apply further
   // validations or modifications (including changing the file name or content before persisting).
   //
-  // Returns null (Go's nil slice) when the key is not a file field.
-  getUnsavedFiles(key: string): Array<File> | null {
+  // Always returns an initialized array (empty when the key is not a file field).
+  getUnsavedFiles(key: string): Array<File> {
     if (!key.endsWith(":unsaved")) {
       key += ":unsaved";
     }
@@ -690,11 +691,16 @@ export class Record extends BaseModel implements FieldRecord, JSONMarshaler {
     const values = this.get(key);
 
     // Go's type assertion to []*filesystem.File
-    return Array.isArray(values) && values.every((v) => isInstance(File, v)) ? values : null;
+    if (Array.isArray(values) && values.every((v) => isInstance(File, v))) {
+      return values;
+    }
+
+    // always return a non-nil value for consistent APIs in the JSVM
+    return [];
   }
 
   // Deprecated: replaced with GetUnsavedFiles.
-  getUploadedFiles(key: string): Array<File> | null {
+  getUploadedFiles(key: string): Array<File> {
     return this.getUnsavedFiles(key);
   }
 
@@ -905,6 +911,13 @@ export class Record extends BaseModel implements FieldRecord, JSONMarshaler {
       if (!this.#ignoreEmailVisibility && !this.getBool(FieldNameEmailVisibility)) {
         exportData.delete(FieldNameEmail);
       }
+
+      if (this.#isTokenKeyChanged()) {
+        const tokenKeyChangedVisible = customVisibility.get(FieldNameTokenKeyChanged);
+        if (tokenKeyChangedVisible === undefined || tokenKeyChangedVisible) {
+          exportData.set(FieldNameTokenKeyChanged, true);
+        }
+      }
     }
 
     // add helper collection reference fields
@@ -927,6 +940,19 @@ export class Record extends BaseModel implements FieldRecord, JSONMarshaler {
     }
 
     return exportData;
+  }
+
+  // whether the record's tokenKey differs from its original stored value
+  #isTokenKeyChanged(): boolean {
+    if (this.isNew()) {
+      return false;
+    }
+    const originalTokenKey = this.originalData.get(FieldNameTokenKey);
+    return (
+      typeof originalTokenKey === "string" &&
+      originalTokenKey !== "" &&
+      originalTokenKey !== this.tokenKey()
+    );
   }
 
   // MarshalJSON implements the [json.Marshaler] interface.
@@ -960,6 +986,7 @@ export class Record extends BaseModel implements FieldRecord, JSONMarshaler {
     const isAuth = collection.isAuth();
     const hideEmail =
       isAuth && !this.#ignoreEmailVisibility && !this.getBool(FieldNameEmailVisibility);
+    const tokenKeyChanged = isAuth && this.#isTokenKeyChanged();
     let hasGetters = false;
     for (const f of fields) {
       if (isGetterFinder(f)) {
@@ -975,20 +1002,34 @@ export class Record extends BaseModel implements FieldRecord, JSONMarshaler {
       let value: unknown;
       if (m.fieldIndex >= 0) {
         const f = fields[m.fieldIndex] as Field;
-        if (custom === undefined ? f.getHidden() : !custom) {
-          continue;
-        }
-        if (isAuth) {
-          const name = m.name;
-          if (
-            name === FieldNamePassword ||
-            name === FieldNameTokenKey ||
-            (hideEmail && name === FieldNameEmail)
-          ) {
+        if (isAuth && m.name === FieldNameTokenKeyChanged && tokenKeyChanged) {
+          if (custom === false) {
             continue;
           }
+          // oxlint-disable-next-line quality/no-known-value-widening -- a member value of the record's export: true, as unknown as the other member values
+          value = true;
+        } else {
+          if (custom === undefined ? f.getHidden() : !custom) {
+            continue;
+          }
+          if (isAuth) {
+            const name = m.name;
+            if (
+              name === FieldNamePassword ||
+              name === FieldNameTokenKey ||
+              (hideEmail && name === FieldNameEmail)
+            ) {
+              continue;
+            }
+          }
+          value = hasGetters ? this.get(m.name) : this.getRaw(m.name);
         }
-        value = hasGetters ? this.get(m.name) : this.getRaw(m.name);
+      } else if (m.name === FieldNameTokenKeyChanged) {
+        if (!tokenKeyChanged || custom === false) {
+          continue;
+        }
+        // oxlint-disable-next-line quality/no-known-value-widening -- a member value of the record's export: true, as unknown as the other member values
+        value = true;
       } else if (custom === false) {
         continue;
       } else if (m.name === FieldNameCollectionId) {

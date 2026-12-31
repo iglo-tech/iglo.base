@@ -64,6 +64,7 @@ export const FieldNameEmail = "email";
 export const FieldNameEmailVisibility = "emailVisibility";
 export const FieldNameVerified = "verified";
 export const FieldNameTokenKey = "tokenKey";
+export const FieldNameTokenKeyChanged = "tokenKeyChanged";
 export const FieldNamePassword = "password";
 
 // SystemDynamicFieldNames returns special internal field names that are
@@ -291,6 +292,9 @@ export interface InterceptorApp extends FieldApp {
   // IsTransactional checks if the current app instance is part of a
   // transaction.
   isTransactional(): boolean;
+  // RunInTransaction validates the record against the current database state
+  // before post-commit file cleanup can touch a record directory.
+  runInTransaction(action: (app: InterceptorApp) => void): void;
   // receives upstream's Logger().Warn calls
   readonly logger: ErrorLogger;
 }

@@ -259,8 +259,14 @@ function realtimeConnect(e: RequestEvent, timers: RealtimeTimers): HandlerResult
   client.listen({
     message: (m) => {
       if (write(m)) {
-        timers.clearTimeout(idleTimer);
-        idleTimer = timers.setTimeout(() => closed(cancelledRequestMessage), realtimeIdleTimeoutMs);
+        // exclude oauth2 clients from extending the idle timeout
+        if (!client.hasSubscription(oauth2SubscriptionTopic)) {
+          timers.clearTimeout(idleTimer);
+          idleTimer = timers.setTimeout(
+            () => closed(cancelledRequestMessage),
+            realtimeIdleTimeoutMs,
+          );
+        }
       }
     },
     // channel is closed

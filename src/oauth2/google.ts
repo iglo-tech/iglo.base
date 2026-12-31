@@ -1,6 +1,6 @@
 // Upstream: tools/auth/google.go
 
-import { AuthUser, BaseProvider, expiryOf } from "@/oauth2/base-provider";
+import { AuthUser, BaseProvider, expiryOf, toUsername } from "@/oauth2/base-provider";
 import { decodeFields, decodeRawUser } from "@/oauth2/user-fields";
 import type { Token } from "@/oauth2/token";
 import { boolType, stringType } from "@/tools/types/go-json";
@@ -42,6 +42,7 @@ export class Google extends BaseProvider {
     const user = new AuthUser({
       id: extracted.sub,
       name: extracted.name,
+      username: toUsername(extracted.name),
       avatarURL: extracted.picture,
       rawUser,
       accessToken: token.accessToken,

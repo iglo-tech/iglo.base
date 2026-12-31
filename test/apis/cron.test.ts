@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 import { newRouter } from "@/apis/base";
 import { bootstrap, clearBootstrap } from "@/app/bootstrap";
+import type { Builder } from "@/db/dbx/builder";
 import { deleteOldLogs } from "@/logs/log-query";
 import { parseDateTime } from "@/tools/types/datetime";
 
@@ -91,6 +92,13 @@ function withTestJob(app: TestApp) {
   return { calls: () => calls };
 }
 
+function recordQueries(builder: Builder, log: Array<string>, original: Builder["newQuery"]) {
+  builder.newQuery = (sql: string) => {
+    log.push(sql);
+    return original(sql);
+  };
+}
+
 const walSize = (app: TestApp, file: string): number =>
   statSync(join(app.dataDir, `${file}-wal`)).size;
 
@@ -125,7 +133,7 @@ describe("TestCronsList", () => {
 
     const res = await send(app, "GET", "/api/crons");
     expect(await res.json()).toEqual([
-      { id: "__pbDBOptimize__", expression: "0 0 * * *" },
+      { id: "__pbDBOptimize__", expression: "0 */12 * * *" },
       { id: "__pbMFACleanup__", expression: "0 * * * *" },
       { id: "__pbOTPCleanup__", expression: "0 * * * *" },
       { id: "__pbLogsCleanup__", expression: "0 */6 * * *" },
@@ -344,7 +352,12 @@ describe("the cleanup jobs", () => {
 describe("__pbDBOptimize__", () => {
   test("truncates both WAL files", async () => {
     const app = await open();
-    writeSomething(app);
+    // the first run initializes the auxiliary DB stats
+    await runJob(app, "__pbDBOptimize__");
+
+    // header-only writes: the optimize after the checkpoint has no table stats to update
+    app.databases.nonconcurrentDB().newQuery("PRAGMA user_version=1").execute();
+    app.databases.auxNonconcurrentDB().newQuery("PRAGMA user_version=1").execute();
     expect(walSize(app, "data.db")).toBeGreaterThan(0);
     expect(walSize(app, "auxiliary.db")).toBeGreaterThan(0);
 
@@ -377,11 +390,32 @@ describe("__pbDBOptimize__", () => {
     await app.cron.waitForRunning(5000);
     await clearBootstrap(app);
 
-    // data.db's statements: the auxiliary checkpoint runs between these two
+    // data.db's statements
     expect(lines.map((l) => l.replace(/^\S+ /, ""))).toEqual([
       "PRAGMA wal_checkpoint(TRUNCATE)",
-      "PRAGMA optimize",
+      "PRAGMA optimize=0x1fffe",
     ]);
+  });
+
+  test("runs PRAGMA optimize=0x1fffe on both the main and the auxiliary DB", async () => {
+    const app = await open();
+    const main: Array<string> = [];
+    const aux: Array<string> = [];
+
+    const mainDB = app.databases.nonconcurrentDB();
+    const auxDB = app.databases.auxNonconcurrentDB();
+    const mainNewQuery = mainDB.newQuery.bind(mainDB);
+    const auxNewQuery = auxDB.newQuery.bind(auxDB);
+    recordQueries(mainDB, main, mainNewQuery);
+    recordQueries(auxDB, aux, auxNewQuery);
+
+    await runJob(app, "__pbDBOptimize__");
+
+    mainDB.newQuery = mainNewQuery;
+    auxDB.newQuery = auxNewQuery;
+
+    expect(main).toEqual(["PRAGMA wal_checkpoint(TRUNCATE)", "PRAGMA optimize=0x1fffe"]);
+    expect(aux).toEqual(["PRAGMA wal_checkpoint(TRUNCATE)", "PRAGMA optimize=0x1fffe"]);
   });
 
   test("a reader that holds up the checkpoint fails nothing", async () => {
@@ -469,7 +503,8 @@ describe("the shutdown", () => {
       "Failed to run PRAGMA wal_checkpoint after logs cleanup",
       "Failed to run periodic PRAGMA wal_checkpoint for the main DB",
       "Failed to run periodic PRAGMA wal_checkpoint for the auxiliary DB",
-      "Failed to run periodic PRAGMA optimize",
+      "Failed to run periodic PRAGMA optimize for the main DB",
+      "Failed to run periodic PRAGMA optimize for the auxiliary DB",
     ]);
     expect(app.logged).toEqual([]);
     rmSync(dataDir, { recursive: true, force: true });
