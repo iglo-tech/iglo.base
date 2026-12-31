@@ -16,7 +16,8 @@
 //   - finish() deletes what no committed record refers to.
 //
 // A file the save will refuse is not sent when that is known here: the
-// record's id cannot be used, or the file is over its field's size limit.
+// record's id cannot be used (a new record's belongs to another record), or
+// the file is over its field's size limit.
 // Then the save fails in its validation, before it looks for the upload.
 //
 // Files of a rejected request do reach S3 for as long as the request runs,
@@ -30,11 +31,14 @@ import { findRecordById } from "@/records/record-query";
 import type { File } from "@/tools/filesystem/file";
 import { randomStringByRegex } from "@/tools/security/random-by-regex";
 import { isInstance } from "@/tools/types/is-instance";
+import { UniqueId } from "@/validators/db";
 
 export interface UploadTarget {
   collection: Collection;
   // "" for a record whose id is generated
   recordId: string;
+  // the save cannot succeed when a record with recordId exists already
+  mustBeNew: boolean;
   files: Array<File>;
 }
 
@@ -107,7 +111,12 @@ function targetRecordId(app: App, target: UploadTarget): string | null {
     id = randomStringByRegex(field.autogeneratePattern);
   }
 
-  return field.validatePlainValue(id) === null || recordExists(app, target, id) ? id : null;
+  const valid = field.validatePlainValue(id) === null;
+  if (target.mustBeNew) {
+    return valid && !recordMayExist(app, target, id) ? id : null;
+  }
+
+  return valid || recordExists(app, target, id) ? id : null;
 }
 
 function recordExists(app: App, target: UploadTarget, id: string): boolean {
@@ -117,6 +126,12 @@ function recordExists(app: App, target: UploadTarget, id: string): boolean {
   } catch {
     return false;
   }
+}
+
+// a failed lookup counts as an existing record, as in validators.UniqueId
+function recordMayExist(app: App, target: UploadTarget, id: string): boolean {
+  const idError = UniqueId(app.databases.concurrentDB(), target.collection.name)(id);
+  return idError !== null;
 }
 
 // Stores the targets' files, before the transaction that saves them opens. A

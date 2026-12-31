@@ -564,7 +564,14 @@ function avatarUploadTargets(app: RecordsApp, s: OAuth2Submit): Array<UploadTarg
   }
 
   const id = oauth2CreatePayload(app, s).payload[FieldNameId];
-  return [{ collection: s.collection, recordId: toString(id ?? ""), files: [s.avatar] }];
+  return [
+    {
+      collection: s.collection,
+      recordId: toString(id ?? ""),
+      mustBeNew: s.record === undefined,
+      files: [s.avatar],
+    },
+  ];
 }
 
 // the extra checks of the download are not required because the OAuth2 APIs are trusted vendor
