@@ -75,7 +75,7 @@ As upstream, `$app` is not a global there: a migration uses its `app` argument.
 | `Collection`, `Record`, `FieldsList`, `Field`, the 14 named field constructors | |
 | `DynamicModel`, `arrayOf`, `nullString`, `nullFloat`, `nullInt`, `nullBool`, `nullArray`, `nullObject` | |
 | `unmarshal`, `toString`, `toBytes`, `readerToString`, `sleep`, `DateTime`, `ValidationError` | `DateTime` without its location argument |
-| `$dbx`, `$security` | complete |
+| `$dbx`, `$security`, `$inflector` | complete |
 | `$os` | `args`, `exit`, `getenv`, `stat`, `readFile`, `writeFile`, `readDir`, `tempDir`, `truncate`, `getwd`, `mkdir`, `mkdirAll`, `rename`, `remove`, `removeAll` |
 | `$filepath` | `base`, `clean`, `dir`, `ext`, `fromSlash`, `toSlash`, `isAbs`, `join`, `rel`, `split`, `splitList` |
 

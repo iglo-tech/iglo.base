@@ -79,6 +79,7 @@ describe("Apple id_token", () => {
     expect(user.id).toBe("001234.abcdef.0123");
     expect(user.email).toBe("apple@example.com");
     expect(user.name).toBe("From Claims");
+    expect(user.username).toBe("fromclaims");
     expect(user.accessToken).toBe("access");
     expect(user.refreshToken).toBe("refresh");
     expect(user.rawUser).toMatchObject({ sub: "001234.abcdef.0123", email_verified: "true" });
@@ -102,6 +103,7 @@ describe("Apple id_token", () => {
     serveJWKS();
     const user = await provider().fetchAuthUser(tokenWith(idToken(validClaims())));
     expect(user.name).toBe("");
+    expect(user.username).toBe("");
   });
 
   test("the user's expiry is the token's expiry", async () => {

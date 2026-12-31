@@ -12,6 +12,7 @@ import type { Clock } from "@/app/clock";
 import { fetchFollowingRedirects } from "@/oauth2/http-client";
 import { exchangeToken, validToken } from "@/oauth2/token";
 import type { Token, TokenConfig } from "@/oauth2/token";
+import { slugify } from "@/tools/inflector/inflector";
 import { DateTime } from "@/tools/types/datetime";
 import { anyType, mapOf, marshal, unmarshal } from "@/tools/types/go-json";
 
@@ -63,6 +64,13 @@ export class AuthUser {
     // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Go map[string]any: the meta is the marshaled AuthUser decoded back as a JSON object of any kind
     return unmarshal(text, mapOf(anyType)) as { [key: string]: unknown };
   }
+}
+
+// toUsername tiny util that returns a username version of the provided displayName.
+export function toUsername(displayName: string): string {
+  // intentionally uses empty delimiter to increase the chance to match
+  // the eventual username mapped field regex characters validations
+  return slugify(displayName, "");
 }
 
 // BaseProvider defines common fields and methods used by OAuth2 client providers.

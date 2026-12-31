@@ -176,7 +176,10 @@ describe("Microsoft's id_token", () => {
     stub?.restore();
     stub = stubFetch({ [graphURL]: () => json(graphUser) });
     const provider = new Microsoft();
-    await provider.fetchAuthUser(new Token({ accessToken: "abc", tokenType: "bearer" }));
+    const user = await provider.fetchAuthUser(
+      new Token({ accessToken: "abc", tokenType: "bearer" }),
+    );
+    expect(user.username).toBe("janedoe");
     expect(stub.calls).toEqual([graphURL]);
   });
 });

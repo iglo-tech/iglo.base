@@ -1,7 +1,7 @@
 // Upstream: tools/auth/box.go
 
 import { goQuote } from "@/fields/field";
-import { AuthUser, BaseProvider, expiryOf } from "@/oauth2/base-provider";
+import { AuthUser, BaseProvider, expiryOf, toUsername } from "@/oauth2/base-provider";
 import { decodeFields, decodeRawUser } from "@/oauth2/user-fields";
 import type { Token } from "@/oauth2/token";
 import { stringType } from "@/tools/types/go-json";
@@ -44,6 +44,7 @@ export class Box extends BaseProvider {
     return new AuthUser({
       id: extracted.id,
       name: extracted.name,
+      username: toUsername(extracted.name),
       avatarURL: extracted.avatar_url,
       email: extracted.login, // Box requires verified email for OAuth authorization
       rawUser,

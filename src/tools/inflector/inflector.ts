@@ -147,3 +147,154 @@ export function camelize(str: string): string {
   }
   return result;
 }
+
+// Old-new replacement characters mapping used by the Slugify helper.
+//
+// Please note that it is manually complied from various internet
+// resources and it is incomplete. More characters can be added on
+// users demand as long as there is no ambiguity in the "translation".
+const slugifyReplacer = new Map<string, string>([
+  // german
+  ["ä", "ae"],
+  ["ö", "oe"],
+  ["ü", "ue"],
+  ["ß", "ss"],
+
+  // cyrillic
+  ["а", "a"],
+  ["б", "b"],
+  ["в", "v"],
+  ["г", "g"],
+  ["д", "d"],
+  ["е", "e"],
+  ["ж", "zh"],
+  ["з", "z"],
+  ["и", "i"],
+  ["й", "i"],
+  ["к", "k"],
+  ["л", "l"],
+  ["м", "m"],
+  ["н", "n"],
+  ["о", "o"],
+  ["п", "p"],
+  ["р", "r"],
+  ["с", "s"],
+  ["т", "t"],
+  ["у", "u"],
+  ["ф", "f"],
+  ["х", "h"],
+  ["ц", "c"],
+  ["ч", "ch"],
+  ["ш", "sh"],
+  ["щ", "sht"],
+  ["ъ", "y"],
+  ["ь", "x"],
+  ["ю", "u"],
+  ["я", "q"],
+  ["ђ", "dj"],
+  ["ё", "yo"],
+  ["є", "ye"],
+  ["і", "i"],
+  ["ґ", "g"],
+  ["ї", "i"],
+  ["ј", "j"],
+  ["ћ", "c"],
+  ["ы", "y"],
+  ["э", "e"],
+
+  // spanish/french
+  ["á", "a"],
+  ["à", "a"],
+  ["â", "a"],
+  ["é", "e"],
+  ["è", "e"],
+  ["ë", "e"],
+  ["ê", "e"],
+  ["æ", "ae"],
+  ["ç", "c"],
+  ["î", "i"],
+  ["í", "i"],
+  ["ï", "i"],
+  ["ô", "o"],
+  ["ó", "o"],
+  ["œ", "oe"],
+  ["ù", "u"],
+  ["ú", "u"],
+  ["û", "u"],
+  ["ÿ", "y"],
+  ["ñ", "n"],
+
+  // greek
+  ["α", "a"],
+  ["ά", "a"],
+  ["β", "v"],
+  ["γ", "g"],
+  ["δ", "d"],
+  ["ε", "e"],
+  ["έ", "e"],
+  ["ζ", "z"],
+  ["η", "i"],
+  ["θ", "th"],
+  ["ι", "i"],
+  ["ί", "i"],
+  ["κ", "k"],
+  ["λ", "l"],
+  ["μ", "m"],
+  ["ν", "n"],
+  ["ξ", "x"],
+  ["ο", "o"],
+  ["ό", "o"],
+  ["π", "p"],
+  ["ρ", "r"],
+  ["σ", "s"],
+  ["ς", "s"],
+  ["τ", "t"],
+  ["υ", "u"],
+  ["ύ", "u"],
+  ["φ", "f"],
+  ["χ", "ch"],
+  ["ψ", "ps"],
+  ["ω", "o"],
+]);
+
+// Slugify returns a "slugified" version of the provided plain string, meaning:
+//   - the output is lower-cased without punctuation
+//   - known mapped characters are transliterated to their english equivalent
+//   - spaces and other special characters are replaced with a single delimiter
+//
+// Returns an empty string if all characters are unknown.
+//
+// For example:
+//
+//	inflector.Slugify("Здравей, свят 123!", "-") // "zdravei-svqt-123"
+//	inflector.Slugify("!@#", "-") // "" (empty string because the characters are unknown)
+export function slugify(str: string, delimiter: string): string {
+  let result = "";
+
+  let isPrevSpecial = false;
+  let hasAtleastOneChar = false;
+
+  // Go's strings.ToLower maps each rune with the simple lowercase mapping:
+  // U+0130 is "i", not "i" + U+0307 as JS's full lowercase produces
+  let lowered = "";
+  for (const c of str) {
+    lowered += c === "\u0130" ? "i" : c.toLowerCase();
+  }
+  str = Array.from(lowered, (c) => slugifyReplacer.get(c) ?? c).join("");
+
+  for (const c of str) {
+    if ((c >= "a" && c <= "z") || (c >= "0" && c <= "9")) {
+      if (isPrevSpecial) {
+        isPrevSpecial = false;
+        result += delimiter;
+      }
+
+      hasAtleastOneChar = true;
+      result += c;
+    } else if (!isPrevSpecial && hasAtleastOneChar) {
+      isPrevSpecial = true;
+    }
+  }
+
+  return result;
+}

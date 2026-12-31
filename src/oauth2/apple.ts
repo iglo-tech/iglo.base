@@ -7,7 +7,7 @@
 // test replaces it through the global fetch, never a request or a setting.
 
 import type { Clock } from "@/app/clock";
-import { AuthUser, BaseProvider, expiryOf } from "@/oauth2/base-provider";
+import { AuthUser, BaseProvider, expiryOf, toUsername } from "@/oauth2/base-provider";
 import { validateTokenSignature } from "@/oauth2/jwk";
 import { idTokenLeewaySeconds } from "@/oauth2/oidc";
 import { decodeFields, decodeRawUser } from "@/oauth2/user-fields";
@@ -57,6 +57,7 @@ export class Apple extends BaseProvider {
     const user = new AuthUser({
       id: extracted.sub,
       name: extracted.name,
+      username: toUsername(extracted.name),
       rawUser,
       accessToken: token.accessToken,
       refreshToken: token.refreshToken,

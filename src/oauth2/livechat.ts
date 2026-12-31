@@ -1,6 +1,6 @@
 // Upstream: tools/auth/livechat.go
 
-import { AuthUser, BaseProvider, expiryOf } from "@/oauth2/base-provider";
+import { AuthUser, BaseProvider, expiryOf, toUsername } from "@/oauth2/base-provider";
 import { decodeFields, decodeRawUser } from "@/oauth2/user-fields";
 import type { Token } from "@/oauth2/token";
 import { boolType, stringType } from "@/tools/types/go-json";
@@ -39,6 +39,7 @@ export class Livechat extends BaseProvider {
     const user = new AuthUser({
       id: extracted.account_id,
       name: extracted.name,
+      username: toUsername(extracted.name),
       avatarURL: extracted.avatar_url,
       rawUser,
       accessToken: token.accessToken,
