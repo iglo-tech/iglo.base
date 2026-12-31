@@ -38,6 +38,7 @@ import {
 import type { Field } from "@/fields/field";
 import { isExpression } from "@/db/dbx/expression";
 import { BoundValue, Float64 } from "@/db/dbx/query";
+import type { Tx } from "@/db/dbx/tx";
 import { GoJSONArray, GoJSONMap } from "@/migrations/json-values";
 import type { StructFields } from "@/migrations/json-values";
 import { toInteger } from "@/migrations/membrane";
@@ -932,12 +933,12 @@ function tuple(key: "prepareValue" | "driverValue", params: number): CustomMetho
 const errorResult =
   (key: "validateValue" | "validateSettings"): CustomMethod =>
   (target: Record<string, (app: unknown, other: unknown) => Error | null>, args, m) => {
-    // Go's ctx is the first argument; the app binding stands for the app
-    const binding = m.toHost(args[1]) as { app?: unknown } | null;
+    // the app binding stands for the app
+    const binding = m.toHost(args[0]) as { app?: unknown } | null;
     const err = (target[key] as (app: unknown, other: unknown) => Error | null).call(
       target,
       binding?.app ?? binding,
-      m.toHost(args[2]),
+      m.toHost(args[1]),
     );
     if (err !== null) {
       throw err;
@@ -1126,6 +1127,11 @@ export const selectQueryMethods = {
 export const txMethods = {
   commit: "",
   rollback: "",
+  unwrap: (tx: Tx, _args, m) => m.toVm(tx),
+} satisfies Readonly<Record<string, Method>>;
+
+export const contextBuilderMethods = {
+  unwrap: "",
 } satisfies Readonly<Record<string, Method>>;
 
 export const builderMethods = {

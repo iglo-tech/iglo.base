@@ -9,8 +9,10 @@ import type PocketBase from "@iglo.tech/iglo.base";
 
 import { mailMatch, messageBody, password, sdkTest } from "@test/differential/sdk/harness";
 import type { SdkEnv } from "@test/differential/sdk/harness";
+import { request } from "@test/realtime/client";
 import { updateCollection } from "@test/scenarios/prepare";
 import { all, useProvider, verifiedEmail } from "@test/scenarios/record-auth-oauth2";
+import { redirectResult, upstreamObservation } from "@test/scenarios/record-auth-oauth2-redirect";
 import { setMFA } from "@test/scenarios/record-auth-prepare";
 import type { JsonObject } from "@test/support/json";
 
@@ -416,12 +418,14 @@ describe("OAuth2", () => {
                 `?client_id=${u.searchParams.get("client_id")}&redirect_uri=${u.searchParams.get("redirect_uri")?.replace(env.url, "<base>")}&scope=${u.searchParams.get("scope")}`,
             );
             const state = u.searchParams.get("state") ?? "";
-            // the 307 and its Location are compared; the page it redirects to
-            // is the dashboard HTML, which differs (iglo.base patches its title)
-            await env.fetch(
+            // upstream answers with its own page, iglo.base redirects to the
+            // app (docs/design/04-api-compatibility.md)
+            const redirect = redirectResult(
+              await request(env.url, `/api/oauth2-redirect?state=${state}&code=from_provider`),
+            );
+            env.record(
               "oauth2-redirect",
-              `/api/oauth2-redirect?state=${state}&code=from_provider`,
-              { redirect: "manual" },
+              env.name === "upstream" ? upstreamObservation(redirect) : redirect,
             );
           },
         }),

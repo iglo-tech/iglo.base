@@ -467,6 +467,7 @@ migrate((app) => {
     ["$filesystem", "$filesystem.s3()"],
     ["MailerMessage", "new MailerMessage({})"],
     ["RecordUpsertForm", "new RecordUpsertForm(app, null)"],
+    ["TimeoutContext", "new TimeoutContext(5)"],
   ]) {
     test(`${global} fails with an error that names it`, async () => {
       const site = newSite();

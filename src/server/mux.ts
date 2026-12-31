@@ -2,7 +2,8 @@
 // on: pattern.go (parsing, precedence, conflicts), routing_tree.go
 // (matching), server.go (findHandler, matchOrRedirect, exactMatch,
 // cleanPath, stripHostPort, urlFromEscaped, Redirect, Error) and
-// net/url's PathUnescape. PocketBase v0.42.3 is built with Go 1.27.4.
+// net/url's PathUnescape. PocketBase v0.44.0 is built with Go 1.27.5, whose
+// copies of these files are the same.
 //
 // Patterns are "[METHOD ][HOST]/[PATH]" with {name}, {name...} and {$}
 // wildcards. The most specific pattern wins; conflicting patterns are

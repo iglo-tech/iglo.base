@@ -39,7 +39,7 @@ The lead writes each brief from this template and passes it to the worker as its
 Task <id>: <title>
 Goal: <one sentence>
 Read first: AGENTS.md, docs/design/<docs>
-Upstream (v0.42.3): <files and tests to port>
+Upstream (v0.44.0): <files and tests to port>
 Owns: <src/... and test/... paths>
 Depends on: <task ids, already merged>
 Acceptance: <commands and scenario sets that must pass>
@@ -49,7 +49,7 @@ Measurements: <docs/perf/... if the task changes db, filters, realtime or files>
 
 ### Rules for workers
 
-- Follow `AGENTS.md`. Upstream v0.42.3 is the reference; read its source in the upstream checkout (`.upstream/pocketbase`, created by `bun run upstream:prepare`), never from memory.
+- Follow `AGENTS.md`. Upstream v0.44.0 is the reference; read its source in the upstream checkout (`.upstream/pocketbase`, created by `bun run upstream:prepare`), never from memory.
 - Hand bulk mechanical work to subagents, and keep the judgment calls yourself.
 - Port upstream's tests for the area first and run them against the upstream binary, then port the code. Each ported file names its upstream source file in a header comment.
 - If upstream and the design disagree, or a test can only pass with a deliberate API difference, stop and report it in the PR. The lead decides it.
@@ -247,6 +247,20 @@ Owner decision 2026-11-20 ([D43](10-decisions.md#d43-baseline-moved-from-v0410-t
 |---|---|---|
 | U.1 | Server: pin v0.42.3 in the reference lock, port the v0.41.1–v0.42.3 server changes (401 on unknown tokens, realtime and OAuth2 IP checks, logs cleanup `VACUUM`, log levels, `image/jxl`), baseline references in docs | S.8 |
 | U.2 | Dashboard re-copied from v0.42.3 `ui/`, SDK 0.29.0 changes (SDK 1.1.0), v1.3.0 release prep | U.1 |
+
+### Upstream v0.44.0 (server v2.1.0)
+
+The reference moves from PocketBase v0.42.3 to v0.44.0 and the SDK reference to v0.30.0 ([D49](10-decisions.md#d49-baseline-moved-from-v0423-to-v0440)). Base branch `main`. The changes were ported first, one PR per area, and the pinned reference moved last.
+
+| PR | Task |
+|---|---|
+| [#141](https://github.com/iglo-tech/iglo.base/pull/141) | `slugify`, `$inflector` in migrations, OAuth2 usernames from the display name |
+| [#142](https://github.com/iglo-tech/iglo.base/pull/142) | File handling security fix (upstream #8384) |
+| [#143](https://github.com/iglo-tech/iglo.base/pull/143) | SDK v0.30.0 and dashboard v0.44.0 |
+| [#144](https://github.com/iglo-tech/iglo.base/pull/144) | Expand of hidden relations, JOIN aliases |
+| [#145](https://github.com/iglo-tech/iglo.base/pull/145) | `tokenKeyChanged`, realtime filters of superusers, optimize job twice a day |
+| [#146](https://github.com/iglo-tech/iglo.base/pull/146) | OAuth2 redirect confirmation |
+| Baseline | v0.44.0 in the reference lock, the remaining migration binding changes, tests and docs |
 
 ### Lint (owner request 2026-11-21)
 

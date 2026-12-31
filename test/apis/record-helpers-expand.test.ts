@@ -33,9 +33,10 @@ function requestInfo(email: string, collection: string): RequestInfo {
 
 test("direct hidden relation expands only for superusers", async () => {
   const record = findRecordById(app, "demo4", "qzaqccwrmva4o1n");
+  const denied = record.fresh();
   const userErrs = await expandRecord(
     app,
-    record.fresh(),
+    denied,
     ["self_rel_one"],
     expandFetch(app, requestInfo("test@example.com", "users")),
   );
@@ -44,20 +45,25 @@ test("direct hidden relation expands only for superusers", async () => {
     'only superusers can expand hidden field "self_rel_one"',
   );
 
+  expect(Object.keys(denied.expand())).toEqual([]);
+
+  const expanded = record.fresh();
   const superuserErrs = await expandRecord(
     app,
-    record.fresh(),
+    expanded,
     ["self_rel_one"],
     expandFetch(app, requestInfo("test@example.com", "_superusers")),
   );
   expect([...superuserErrs].map(([key, error]) => [key, error.message])).toEqual([]);
+  expect(expanded.expandedOne("self_rel_one")?.id).toBe(record.getString("self_rel_one"));
 });
 
 test("back relation inherits hidden status and expands only for superusers", async () => {
   const record = findRecordById(app, "demo4", "qzaqccwrmva4o1n");
+  const denied = record.fresh();
   const userErrs = await expandRecord(
     app,
-    record.fresh(),
+    denied,
     ["demo4_via_self_rel_one"],
     expandFetch(app, requestInfo("test@example.com", "users")),
   );
@@ -66,11 +72,15 @@ test("back relation inherits hidden status and expands only for superusers", asy
     'only superusers can expand hidden field "demo4_via_self_rel_one"',
   );
 
+  expect(Object.keys(denied.expand())).toEqual([]);
+
+  const expanded = record.fresh();
   const superuserErrs = await expandRecord(
     app,
-    record.fresh(),
+    expanded,
     ["demo4_via_self_rel_one"],
     expandFetch(app, requestInfo("test@example.com", "_superusers")),
   );
   expect([...superuserErrs].map(([key, error]) => [key, error.message])).toEqual([]);
+  expect(expanded.expandedAll("demo4_via_self_rel_one")?.length).toBeGreaterThan(0);
 });

@@ -477,27 +477,18 @@ describe("batch", () => {
   test("a conflicting batch create leaves the existing S3 record files intact", async () => {
     await createBoth("fsingle", "conflict", [textFile("doc", "protected.txt", "original")]);
 
-    const conflict = (t: Target): Promise<Res> => {
-      const record = t.side.records.get("conflict") as JsonObject;
-      const { body, contentType } = batch([post("fsingle", { id: record["id"] })], () => [
-        textFile("requests.0.doc", String(record["doc"]), "replacement"),
-      ])(t.side);
-      return req(t.side.url, "POST", "/api/batch", body, contentType);
-    };
-
-    // not compared: v0.42.3 stores the file first and fails with the insert's
-    // validation_not_unique, v0.43.2 and later check the id before the upload
-    expect((await conflict(up)).status).toBe(400);
     ig.proxy.requests.length = 0;
-    const res = await conflict(ig);
-    expect(res.status).toBe(400);
-    expect(JSON.parse(res.text)).toMatchObject({
-      data: {
-        requests: {
-          "0": { response: { data: { id: { code: "validation_invalid_or_existing_id" } } } },
-        },
+    const [res] = await same(
+      "POST",
+      () => "/api/batch",
+      (side) => {
+        const record = side.records.get("conflict") as JsonObject;
+        return batch([post("fsingle", { id: record["id"] })], () => [
+          textFile("requests.0.doc", String(record["doc"]), "replacement"),
+        ])(side);
       },
-    });
+    );
+    expect(res.status).toBe(400);
     expect(methods(ig.proxy.requests)).toEqual([]);
     await settledBuckets();
     expect(await compareBucketsPaired("conflict")).toEqual([]);

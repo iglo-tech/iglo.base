@@ -1,5 +1,5 @@
 // Differential case for the superuser command (cmd/superuser.go): the same
-// command sequence with the reference PocketBase v0.42.3 binary and the
+// command sequence with the reference PocketBase v0.44.0 binary and the
 // compiled iglo.base executable, each on its own copy of the fixture. The
 // output and exit codes match, and both pb_data directories, opened by
 // upstream afterwards, have the same superusers and settings. Not part of

@@ -33,6 +33,8 @@ import {
   saveCollectionNoValidate,
 } from "@/collections/collection-save";
 import { validateCollection } from "@/collections/collection-validate";
+import { EmbeddedBuilder } from "@/db/dbx/builder";
+import type { Builder } from "@/db/dbx/builder";
 import type { Params } from "@/db/dbx/query";
 import {
   auxHasTable,
@@ -101,6 +103,18 @@ export class AppBinding {
   // Settings.DBExport(app)
   exportSettings(settings: Settings): SettingsExport {
     return settings.dbExportSync(this.app.clock, this.app.getenv(this.app.encryptionEnv));
+  }
+}
+
+// core/db_context_builder.go: what app.db() and the others give. The
+// transaction's commit and rollback are only on the unwrapped builder.
+export class ContextBuilder extends EmbeddedBuilder {
+  constructor(public builder: Builder) {
+    super();
+  }
+
+  unwrap(): Builder {
+    return this.builder;
   }
 }
 
@@ -246,6 +260,13 @@ export const appBindingAdapter: Adapter = {
 function newAppMethods(app: App, runTxFunc: RunTxFunc): AppBinding["methods"] {
   const db = app.databases;
 
+  const contextBuilders = new Map<Builder, ContextBuilder>();
+  const inContext = (builder: Builder): ContextBuilder => {
+    const wrapped = contextBuilders.get(builder) ?? new ContextBuilder(builder);
+    contextBuilders.set(builder, wrapped);
+    return wrapped;
+  };
+
   return {
     // -----------------------------------------------------------------
     // the app
@@ -256,12 +277,12 @@ function newAppMethods(app: App, runTxFunc: RunTxFunc): AppBinding["methods"] {
     settings: () => app.settings,
     isTransactional: () => db.txInfo() !== null,
 
-    db: () => db.db(),
-    concurrentDB: () => db.concurrentDB(),
-    nonconcurrentDB: () => db.nonconcurrentDB(),
-    auxDB: () => db.auxDB(),
-    auxConcurrentDB: () => db.auxConcurrentDB(),
-    auxNonconcurrentDB: () => db.auxNonconcurrentDB(),
+    db: () => inContext(db.db()),
+    concurrentDB: () => inContext(db.concurrentDB()),
+    nonconcurrentDB: () => inContext(db.nonconcurrentDB()),
+    auxDB: () => inContext(db.auxDB()),
+    auxConcurrentDB: () => inContext(db.auxConcurrentDB()),
+    auxNonconcurrentDB: () => inContext(db.auxNonconcurrentDB()),
 
     runInTransaction: (fn: unknown) => {
       runInAppTransaction(app, (txApp) => runTxFunc(fn, txApp as App));

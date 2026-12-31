@@ -65,8 +65,11 @@ export function writeMFAs(dataDir: string): void {
 }
 
 // a job runs off the request, so its result shows up shortly after the 204
-export async function eventually(check: () => boolean | Promise<boolean>): Promise<boolean> {
-  const deadline = Date.now() + 5000;
+export async function eventually(
+  check: () => boolean | Promise<boolean>,
+  limitMs = 5000,
+): Promise<boolean> {
+  const deadline = Date.now() + limitMs;
   while (Date.now() < deadline) {
     if (await check()) {
       return true;

@@ -1,6 +1,6 @@
 // Record tokens (src/records/record-tokens.ts), FindAuthRecordByToken
 // (src/records/record-query.ts), loadAuthToken and the Require* guards
-// (src/middlewares/) against the reference PocketBase v0.42.3 binary. Not
+// (src/middlewares/) against the reference PocketBase v0.44.0 binary. Not
 // part of `bun test`: run `bun run test:reference`.
 //
 // A fresh upstream install (superuser upsert, then serve) gets two auth
