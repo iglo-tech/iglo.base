@@ -1,3 +1,14 @@
+## 1.3.0
+
+- Forked from the PocketBase JavaScript SDK v0.30.0 (`fc672861cd943c51e3a68cfcda1399a2e0bed620`), up from v0.29.0.
+- ⚠️ The client refreshes its auth token by itself, about 6 seconds before it expires. Turn it off with `pb.autoAuthRefresh(false)`. It is off in the clients of `@iglo.tech/iglo.base/ssr` and `/ssr/browser` (`createServerClient`, `createBearerClient`, `createServiceClient`, `createSuperuserClient` and `createBrowserClient`), which renew their sessions in their own way. The `autoRefreshThreshold` option of `authWithPassword()` is deprecated; the option of the same name on the SSR clients is not.
+- ⚠️ Realtime follows the auth store. After a sign-in or a new token for the same record, the client sends its subscriptions again on the open connection and loses no event. After a sign-out or a switch to another record it opens a new connection, and events between the two connections are not delivered. `subscribe()` resolves when the server has the subscription.
+- ⚠️ `update()` of the signed-in record clears `pb.authStore` when the response has `tokenKeyChanged: true`, for example after a password change. iglo.base sends it from v2.1.0. Sign in again after such an update.
+- `pb.authStore.tokenPayload` has the decoded claims of the token. The signature is not checked.
+- `pb.authStore` can be replaced: the automatic refresh and realtime follow the new store. A store that starts with an expired token is cleared.
+- A refresh in flight during a sign-out or a user switch does not bring the old session back, and a late `401` of an old session does not clear the new one.
+- The refresh timer does not keep a Node or Bun process running, automatic refreshes are at least 5 seconds apart, and a failed one is not an unhandled rejection. The README lists all differences from the PocketBase SDK.
+
 ## 1.2.0
 
 - All five SSR adapters now support a server-only session with an HttpOnly cookie and a private backend URL. Browser token renewal and popup handoff require an explicit browser integration.

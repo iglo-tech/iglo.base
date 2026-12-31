@@ -71,6 +71,35 @@ async function createDuring<T>(admin: Client, collection: string, change: () => 
   await changing;
 }
 
+/**
+ * Creates a record every 20 ms from before `change` starts until half a second after it ended, so
+ * that a gap in the subscription around the change always loses one. The last one has `n` -1.
+ */
+async function createAround(admin: Client, collection: string, change: () => Promise<void>) {
+  const sent: Array<number> = [];
+  let end = Number.POSITIVE_INFINITY;
+  let changing: Promise<void> | undefined;
+  for (let n = 0; performance.now() < end; n++) {
+    if (n === 10) {
+      changing = change().then(
+        () => {
+          end = performance.now() + 500;
+        },
+        (error: unknown) => {
+          end = 0;
+          throw error;
+        },
+      );
+    }
+    await admin.collection(collection).create({ n });
+    sent.push(n);
+    await Bun.sleep(20);
+  }
+  await changing;
+  await admin.collection(collection).create({ n: -1 });
+  return [...sent, -1];
+}
+
 /** Waits for the next second: a token issued in the same second as another one is equal to it. */
 async function nextSecond() {
   const second = Math.floor(Date.now() / 1000);
@@ -155,17 +184,17 @@ test(
         clock: () => Date.now() + offset,
       });
       try {
-        const events = collect(COUNT - 1);
+        const events = collect(-1);
         await worker.collection("priv").subscribe("*", events.listener);
         const token = worker.authStore.token;
         await nextSecond();
-        await createDuring(admin, "priv", async () => {
+        const sent = await createAround(admin, "priv", async () => {
           offset = 10 * 365 * 24 * 3600 * 1000; // the next request renews the session
           await worker.collection("priv").getList(1, 1);
         });
         expect(worker.authStore.token).not.toBe(token);
         await events.done;
-        expect(events.seen).toEqual(all);
+        expect(events.seen).toEqual(sent);
       } finally {
         await worker.realtime.unsubscribe();
       }

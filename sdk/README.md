@@ -3,7 +3,7 @@
 
 JavaScript SDK (browser, Node, Deno, Bun and React Native) for the [iglo.base](https://github.com/iglo-tech/iglo.base) API.
 
-This is a fork of the [PocketBase JavaScript SDK](https://ganigeorgiev.com/pocketbase/js-sdk) v0.30.0 (MIT), maintained with iglo.base. It keeps the `pocketbase` package's API (same default export and named exports) and works with PocketBase v0.42.3 too, but ships ES modules only (no `./cjs`, `./umd` or script-tag build).
+This is a fork of the [PocketBase JavaScript SDK](https://ganigeorgiev.com/pocketbase/js-sdk) v0.30.0 (MIT), maintained with iglo.base. It keeps the `pocketbase` package's API (same default export and named exports) and works with PocketBase v0.44.0 too, but ships ES modules only (no `./cjs`, `./umd` or script-tag build).
 
 - [Installation](#installation)
 - [Usage](#usage)

@@ -4,7 +4,7 @@ Kept by the chief of staff ([runbook](chief-of-staff.md)). Tasks are defined in 
 
 Updated: 2026-12-31
 
-Next release: server v2.1.0 with SDK 1.3.0, the PocketBase v0.44.0 baseline ([D49](design/10-decisions.md#d49-baseline-moved-from-v0423-to-v0440)). The server ports are merged (#141, #142, #144, #145, #146). Open: [#143](https://github.com/iglo-tech/iglo.base/pull/143) (SDK v0.30.0 and dashboard v0.44.0) and the baseline move.
+Next release: server v2.1.0 with SDK 1.3.0, the PocketBase v0.44.0 baseline ([D49](design/10-decisions.md#d49-baseline-moved-from-v0423-to-v0440)). The server ports are merged (#141, #142, #144, #145, #146). So are SDK v0.30.0 and the v0.44.0 dashboard ([#143](https://github.com/iglo-tech/iglo.base/pull/143)). Open: the baseline move, which also bumps the SDK to 1.3.0. Merging it publishes the SDK to npm.
 
 Unreleased work includes [server-managed OAuth2](https://github.com/iglo-tech/iglo.base/pull/121), [signed webhooks](https://github.com/iglo-tech/iglo.base/pull/122) and [combined migration fixtures](https://github.com/iglo-tech/iglo.base/pull/123). Also unreleased: the popup relay is off when every OAuth2 collection is managed (D47, [#132](https://github.com/iglo-tech/iglo.base/pull/132)), and new collections are superuser-only with public rules flagged (D48). The [cutover checklist](oauth-migration-cutover.md) covers grant history, legacy account reconciliation and registration retries. The fixtures use synthetic accounts only. Production migrations, releases and SDK publication are separate work.
 
@@ -26,6 +26,7 @@ SDK releases are automatic: a version bump of `sdk/package.json` merged to `main
 
 | ID | PR | Merged | Notes |
 |---|---|---|---|
+| v0.44.0: SDK, dashboard | [#143](https://github.com/iglo-tech/iglo.base/pull/143) | 2026-12-31 (`eb8f3529`) | Two review rounds; approved at `8682ea0b`. JS SDK v0.30.0 with deliberate differences (listed in `sdk/README.md`), dashboard v0.44.0 |
 | v0.44.0: OAuth2 redirect | [#146](https://github.com/iglo-tech/iglo.base/pull/146) | 2026-12-31 (`07e84dbe`) | A redirect from another IP, or for a subscription from another site, is held and confirmed on a page. Results still go to the app (v2.0.0) |
 | v0.44.0: files | [#142](https://github.com/iglo-tech/iglo.base/pull/142) | 2026-12-31 (`9d061d5f`) | Approved at `8eebea67`. Security fix (upstream #8384): a create with an existing id does not touch that record's files |
 | v0.44.0: usernames, `$inflector` | [#141](https://github.com/iglo-tech/iglo.base/pull/141) | 2026-12-31 (`d434f929`) | Approved at `6b548168`. `slugify`, `$inflector` in migrations, OAuth2 usernames from the display name |
@@ -135,6 +136,8 @@ Exotic-input differences from upstream that are handled safely (D26). Not fixed 
 
 | Since | Area | Difference |
 |---|---|---|
+| 2026-12-31 (#143) | SDK | `cancelAllRequests()` while realtime sends its subscriptions again after an auth change drops that request: the connection keeps the old auth until the next auth or subscription change |
+| 2026-12-31 (#143) | SDK | A request held in an async `beforeSend` while the user switches counts for the new session, so its 401 clears that session |
 | 2026-12-31 (#142) | Batch, S3 | A batch create with `id:autogenerate` and a file answers 400 with S3 enabled; upstream accepts it, and so does iglo.base on local storage |
 | 2026-12-31 (#142) | Batch, S3 | The time of a create with a file shows whether a custom id exists, also to a caller the create rule refuses (8 ms against 21 ms with 1 MiB): the upload is skipped for an existing id before the rule runs. Generated ids cannot be guessed |
 | 2026-12-31 (#146) | OAuth2 | No cap per realtime client on redirects held for confirmation |
