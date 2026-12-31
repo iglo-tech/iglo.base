@@ -8,7 +8,7 @@ For the API itself (endpoints, filters, rules, realtime) use PocketBase's docume
 
 The dashboard under `/_/` is for operators. The consumer app handles verification, password reset and email change at `{APP_URL}/auth/confirm-…/{TOKEN}`. Existing PocketBase templates keep their stored values. iglo.base translates the old dashboard path when sending mail.
 
-The ordinary OAuth2 popup relay still delivers the result over realtime. It redirects the popup to `/auth/oauth2-redirect-success` or `/auth/oauth2-redirect-failure` on the configured app. See [application-owned auth](operations.md#application-owned-auth) for setup, including superuser recovery.
+The ordinary OAuth2 popup relay still delivers the result over realtime. It redirects the popup to `/auth/oauth2-redirect-success` or `/auth/oauth2-redirect-failure` on the configured app. As in PocketBase v0.43.0 and later, the popup first asks for a confirmation when the redirect comes from another IP address than the app's realtime connection, or when the app runs on another site than the API. See [application-owned auth](operations.md#application-owned-auth) for setup, including superuser recovery.
 
 ## OAuth2
 

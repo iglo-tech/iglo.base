@@ -41,6 +41,9 @@ export interface RealtimeScenario {
   // event data compared as parsed JSON (the `fields` option: upstream's
   // picked maps have a random key order); byte for byte otherwise
   unorderedData?: boolean;
+  // the PocketBase version that introduced the behavior; the reference suite
+  // skips the scenario while the pinned binary is older
+  since?: string;
   // runs the scenario against one server
   run(ctx: ScenarioContext): Promise<Observation>;
   // upstream's expectations, checked on every server's observation; throws
@@ -65,6 +68,7 @@ export class ScenarioContext {
     subscriptions: Array<string> | undefined,
     token?: string,
     localAddress?: string,
+    headers: Record<string, string> = {},
   ): Promise<HttpResult> {
     const body: JsonObject = { clientId };
     if (subscriptions !== undefined) {
@@ -75,7 +79,7 @@ export class ScenarioContext {
       "POST",
       "/api/realtime",
       body,
-      token ? { Authorization: token } : {},
+      token ? { ...headers, Authorization: token } : headers,
       localAddress,
     );
   }

@@ -291,12 +291,23 @@ Existing templates stay on disk. At send time iglo.base maps the legacy `/_/#/au
 
 For ordinary OAuth2 popups, keep the provider callback at `/api/oauth2-redirect`. The SDK receives the result over realtime. Serve `/auth/oauth2-redirect-success` and `/auth/oauth2-redirect-failure` in the app to tell the user they can close the window. These redirects carry no credentials and prove no login. [Managed OAuth2](oauth2.md) uses its own callback.
 
+#### OAuth2 popup confirmation
+
+Before it hands the code to the app, the popup shows a page with **Cancel authentication** and **Confirm authentication** in two cases:
+
+- The app runs on another site than the API, for example `app.example` and `api.example.net`. The browser reports this in the `Sec-Fetch-Site` header, so every sign-in of such an app asks. To avoid it, serve the API from the app's own site: the same host, or a subdomain of the same registrable domain, such as `api.example.com` for `app.example.com`, with the same scheme.
+- The provider's redirect reaches the server from another IP address than the app's realtime connection. This happens to real users too, for example when a phone changes networks or uses IPv4 for one request and IPv6 for the other.
+
+The server serves this page itself at `/api/oauth2-redirect`, and its form posts to `/api/oauth2-redirect/confirm`. Let both through the proxy, and do not cache them or remove their headers.
+
+The address check uses the [client IP](#proxy-settings), so behind a proxy the trusted header must be right. Without it every request has the proxy's address, so the address check never asks. If one route or CDN sets the header and another does not, the addresses differ and every sign-in asks. If clients can set the header themselves, they can avoid the check.
+
 ### Proxy settings
 
 Two things matter for the proxy:
 
 - **Realtime uses server-sent events (SSE).** `GET /api/realtime` is a response that stays open and sends events whenever they happen. The proxy must not buffer it and must not close it for being idle. The server sends `X-Accel-Buffering: no`, and closes a connection after 5 minutes without a message and after 30 minutes in all; the client SDKs then reconnect. Set the read timeout of the proxy above 5 minutes.
-- **The client IP.** Behind a proxy every request comes from the proxy's address. Rate limits, logs and the superuser IP allow-list use the client IP, so tell iglo.base which header carries it: dashboard **Settings → Application → IP proxy headers**, or `trustedProxy.headers` in the settings API. Use a header that only your proxy sets, such as `X-Forwarded-For`. Leave **Use leftmost IP** off for the configs below: nginx appends the real client address to the right of any value the client sent, Caddy replaces an untrusted incoming value with the client address, and iglo.base takes the rightmost address, which is the address your proxy wrote in both cases. The client IP can be faked if your proxy passes on a header the client sent, or if a client can reach the server without the proxy: it then sends the header itself. This includes a header set by a CDN, such as `CF-Connecting-IP`, when the origin server also accepts connections from outside the CDN. Bind the server to `127.0.0.1` or a private network, or let the firewall accept only the proxy. The dashboard shows "Detected proxy header" when a request arrives with a header it recognizes.
+- **The client IP.** Behind a proxy every request comes from the proxy's address. Rate limits, logs, the superuser IP allow-list and the [OAuth2 popup confirmation](#oauth2-popup-confirmation) use the client IP, so tell iglo.base which header carries it: dashboard **Settings → Application → IP proxy headers**, or `trustedProxy.headers` in the settings API. Use a header that only your proxy sets, such as `X-Forwarded-For`. Leave **Use leftmost IP** off for the configs below: nginx appends the real client address to the right of any value the client sent, Caddy replaces an untrusted incoming value with the client address, and iglo.base takes the rightmost address, which is the address your proxy wrote in both cases. The client IP can be faked if your proxy passes on a header the client sent, or if a client can reach the server without the proxy: it then sends the header itself. This includes a header set by a CDN, such as `CF-Connecting-IP`, when the origin server also accepts connections from outside the CDN. Bind the server to `127.0.0.1` or a private network, or let the firewall accept only the proxy. The dashboard shows "Detected proxy header" when a request arrives with a header it recognizes.
 
 ### Caddy
 
