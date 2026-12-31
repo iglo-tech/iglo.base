@@ -41,6 +41,7 @@ import {
   FieldNameId,
   FieldNamePassword,
   FieldNameTokenKey,
+  FieldNameTokenKeyChanged,
   FieldNameVerified,
   goQuote,
 } from "@/fields/field";
@@ -73,7 +74,7 @@ const defaultIdRegex = lazyMustCompile(String.raw`^\w+$`);
 
 const collectionNameRegex = lazyMustCompile(String.raw`^\w+$`);
 
-const reservedAuthKeys = ["passwordConfirm", "oldPassword"];
+const reservedAuthKeys = ["passwordConfirm", "oldPassword", FieldNameTokenKeyChanged];
 
 // onCollectionValidate: validates the collection against its stored state
 // (none when it is new). Returns the validation errors (validation.Errors
@@ -446,17 +447,6 @@ export class CollectionValidator implements AuthOptionsValidator, ViewOptionsVal
 
     switch (this.newC.type) {
       case CollectionTypeAuth: {
-        const passwordField = value.getByName(FieldNamePassword);
-        if (!isInstance(PasswordField, passwordField)) {
-          return NewError(
-            "validation_missing_password_field",
-            `System "password" field is required.`,
-          );
-        }
-        if (!passwordField.hidden || !passwordField.system) {
-          return new Errors({ [FieldNamePassword]: ErrMustBeSystemAndHidden });
-        }
-
         const tokenKeyField = value.getByName(FieldNameTokenKey);
         if (!isInstance(TextField, tokenKeyField)) {
           return NewError(
@@ -466,6 +456,17 @@ export class CollectionValidator implements AuthOptionsValidator, ViewOptionsVal
         }
         if (!tokenKeyField.hidden || !tokenKeyField.system) {
           return new Errors({ [FieldNameTokenKey]: ErrMustBeSystemAndHidden });
+        }
+
+        const passwordField = value.getByName(FieldNamePassword);
+        if (!isInstance(PasswordField, passwordField)) {
+          return NewError(
+            "validation_missing_password_field",
+            `System "password" field is required.`,
+          );
+        }
+        if (!passwordField.hidden || !passwordField.system) {
+          return new Errors({ [FieldNamePassword]: ErrMustBeSystemAndHidden });
         }
 
         const emailField = value.getByName(FieldNameEmail);

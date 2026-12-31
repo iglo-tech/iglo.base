@@ -184,7 +184,6 @@ describe("TestRecordSave", () => {
       record: (app) => {
         const record = findAuthRecordByEmail(app, "nologin", "test@example.com");
         record.set("name", "test_new");
-        record.set("email", "test_new@example.com");
         return record;
       },
       expectError: false,
@@ -222,6 +221,42 @@ describe("TestRecordSave", () => {
       expect(record.marshalJSON()).toBe(refreshed.marshalJSON());
     });
   }
+});
+
+describe("TestRecordSaveTokenKeyChangedFlag", () => {
+  test("tokenKeyChanged is set only when the tokenKey changed, unless hidden", async () => {
+    const app = newTestApp();
+    const record = findAuthRecordByEmail(app, "nologin", "test@example.com");
+
+    // non tokenKey change
+    record.set("name", "test_new");
+    await saveRecord(app, record);
+    expect("tokenKeyChanged" in record.publicExport()).toBe(false);
+    expect(JSON.parse(record.marshalJSON())).not.toHaveProperty("tokenKeyChanged");
+
+    // tokenKey change
+    record.refreshTokenKey();
+    await saveRecord(app, record);
+    expect(record.publicExport()["tokenKeyChanged"]).toBe(true);
+    expect(JSON.parse(record.marshalJSON())).toHaveProperty("tokenKeyChanged", true);
+
+    // tokenKey change with explicitly hidden tokenKeyChanged flag
+    record.refreshTokenKey();
+    await saveRecord(app, record);
+    record.hide("tokenKeyChanged");
+    expect("tokenKeyChanged" in record.publicExport()).toBe(false);
+    expect(JSON.parse(record.marshalJSON())).not.toHaveProperty("tokenKeyChanged");
+  });
+
+  test("a new auth record has no tokenKeyChanged flag", () => {
+    const app = newTestApp();
+    const collection = findCollectionByNameOrId(app, "nologin");
+    const record = newRecord(collection);
+    record.set("email", "new@example.com");
+    record.set("password", "1234567890");
+
+    expect("tokenKeyChanged" in record.publicExport()).toBe(false);
+  });
 });
 
 describe("TestRecordSaveIdFromOtherCollection", () => {

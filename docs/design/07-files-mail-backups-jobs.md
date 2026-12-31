@@ -75,7 +75,7 @@ Built-in jobs only, with upstream IDs and schedules, because `/api/crons` expose
 | ID | Schedule | Work |
 |---|---|---|
 | `__pbLogsCleanup__` | `0 */6 * * *` | delete logs older than `logs.maxDays` |
-| `__pbDBOptimize__` | `0 0 * * *` | `PRAGMA wal_checkpoint(TRUNCATE)` on both files, `PRAGMA optimize` |
+| `__pbDBOptimize__` | `0 */12 * * *` | `PRAGMA wal_checkpoint(TRUNCATE)` on both files, `PRAGMA optimize=0x1fffe` on both files |
 | `__pbMFACleanup__` | `0 * * * *` | delete expired `_mfas` rows |
 | `__pbOTPCleanup__` | `0 * * * *` | delete expired `_otps` rows |
 | `__pbRateLimitersCleanup__` | `2 * * * *` | prune in-memory rate-limit buckets |
