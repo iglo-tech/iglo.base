@@ -571,8 +571,6 @@ describe("realtime follows the signed-in user", () => {
 
     pb.authStore.clear();
     await settle();
-    await rt.advance(200); // the reconnect's first attempt
-
     expect(fakeSources).toHaveLength(2);
     expect(fakeSources[0]?.closed).toBe(true);
     const posts = realtimePosts(api);
@@ -597,7 +595,6 @@ describe("realtime follows the signed-in user", () => {
 
     pb.authStore.save(other, record("u2"));
     await settle();
-    await rt.advance(200);
 
     expect(fakeSources).toHaveLength(2);
     expect(fakeSources[0]?.closed).toBe(true);
@@ -623,7 +620,6 @@ describe("realtime follows the signed-in user", () => {
 
     await pb.renew();
     await settle();
-    await rt.advance(200);
 
     expect(fakeSources).toHaveLength(2);
     expect(lastOf(realtimePosts(api))?.headers.get("authorization")).toBe(other);
@@ -644,7 +640,6 @@ describe("realtime follows the signed-in user", () => {
 
     await pb.renew().catch(() => {});
     await settle();
-    await rt.advance(200);
 
     expect(pb.authStore.token).toBe("");
     expect(fakeSources).toHaveLength(2);
@@ -663,7 +658,8 @@ describe("realtime follows the signed-in user", () => {
   });
 
   test("a renewal of the same record keeps the connection", async () => {
-    const { pb, api } = await subscribed();
+    const { pb, api, clock } = await subscribed();
+    clock.now += 1000; // so that the renewed token differs
     await pb.renew();
     await settle();
     expect(fakeSources).toHaveLength(1);
@@ -705,9 +701,10 @@ describe("realtime recovers from an outage", () => {
     pb.authStore.clear();
     await settle();
     expect(pb.realtime.isConnected).toBe(false);
-    expect(rt.delays()).toEqual([200]); // the first backoff step, as after a dropped connection
+    // the immediate attempt failed: the first backoff step, as after a dropped connection
+    expect(rt.delays()).toEqual([200]);
 
-    await rt.advance(200); // the first attempt fails while offline
+    await rt.advance(200); // the first retry fails while offline
     expect(rt.delays()).toEqual([300]); // the next step
 
     fakeOffline = false;
@@ -715,7 +712,7 @@ describe("realtime recovers from an outage", () => {
     expect(pb.realtime.isConnected).toBe(true);
     expect(lastOf(realtimePosts(api))?.headers.get("authorization")).toBeNull();
     expect(lastOf(realtimePosts(api))?.body).toEqual({
-      clientId: "client3",
+      clientId: "client4",
       subscriptions: ["demo/*"],
     });
     expect(hooks).toEqual([]); // an intended reconnect is not a disconnect
@@ -741,7 +738,7 @@ describe("realtime recovers from an outage", () => {
     expect(pb.realtime.isConnected).toBe(true);
     expect(lastOf(realtimePosts(api))?.headers.get("authorization")).toBe(other);
     expect(lastOf(realtimePosts(api))?.body).toEqual({
-      clientId: "client3",
+      clientId: "client4",
       subscriptions: ["demo/*"],
     });
 
@@ -796,16 +793,17 @@ describe("realtime recovers from an outage", () => {
 
     realtimeUp = false;
     pb.authStore.clear();
-    await settle();
-    await rt.advance(200); // connects, but the subscriptions are refused with 503
+    await settle(); // connects, but the subscriptions are refused with 503
     expect(pb.realtime.isConnected).toBe(false);
+    expect(rt.delays()).toEqual([200]);
+    await rt.advance(200); // refused again
     expect(rt.delays()).toEqual([300]);
 
     realtimeUp = true;
     await rt.advance(300);
     expect(pb.realtime.isConnected).toBe(true);
     expect(lastOf(realtimePosts(api))?.body).toEqual({
-      clientId: "client3",
+      clientId: "client4",
       subscriptions: ["demo/*"],
     });
 
@@ -882,12 +880,9 @@ describe("realtime survives a user change during a subscription POST", () => {
   test("(a) the user signs out during the subscription POST", async () => {
     const { pb, api } = await droppedWithPostInFlight();
 
+    fakeRealtimeHangs = false; // the POST in flight still hangs, the next one is answered
     pb.authStore.clear();
     await settle();
-    fakeRealtimeHangs = false;
-    expect(rt.delays()).toEqual([300]); // the backoff goes on from the attempt in flight
-
-    await rt.advance(300);
     expect(pb.realtime.isConnected).toBe(true);
     expect(pb.realtime.clientId).toBe("client3");
     expect(lastOf(realtimePosts(api))?.headers.get("authorization")).toBeNull();
@@ -904,12 +899,11 @@ describe("realtime survives a user change during a subscription POST", () => {
     const { pb, api } = await droppedWithPostInFlight();
     const other = authToken(Math.floor(START / 1000) + 900, "u2");
 
+    fakeRealtimeHangs = false;
     pb.authStore.clear();
     pb.authStore.save(other, record("u2"));
     await settle();
-    fakeRealtimeHangs = false;
-
-    await rt.advance(rt.delays()[0] ?? 0);
+    expect(fakeSources).toHaveLength(3); // one reconnect for both changes
     expect(pb.realtime.isConnected).toBe(true);
     expect(pb.realtime.clientId).toBe("client3");
     expect(lastOf(realtimePosts(api))?.headers.get("authorization")).toBe(other);
@@ -935,12 +929,8 @@ describe("realtime survives a user change during a subscription POST", () => {
     expect(fakeSources).toHaveLength(1);
     expect(realtimePosts(api)).toHaveLength(1); // the first subscribe's POST is in flight
 
-    pb.authStore.clear();
-    await settle();
     fakeRealtimeHangs = false;
-    expect(rt.delays()).toEqual([200]);
-
-    await rt.advance(200);
+    pb.authStore.clear();
     await subscribing; // resolves once the new connection is up, not before
     expect(pb.realtime.isConnected).toBe(true);
     expect(pb.realtime.clientId).toBe("client2");
@@ -1040,6 +1030,147 @@ describe("a plain client's realtime retries as upstream does", () => {
       subscriptions: ["demo/*"],
     });
 
+    await pb.realtime.unsubscribe();
+  });
+});
+
+/** The service's own connection follows the plain client's auth store too. */
+describe("a plain client's realtime follows the auth store", () => {
+  let savedEventSource: unknown;
+  let restoreTimers: (() => void) | undefined;
+  beforeEach(() => {
+    savedEventSource = globalThis.EventSource;
+    setGlobal("EventSource", FakeEventSource);
+    resetFakeEventSources();
+    fakeOffline = false;
+    fakeRealtimeHangs = false;
+    restoreTimers = installRealtimeTimers();
+  });
+  afterEach(() => {
+    fakeOffline = false;
+    fakeRealtimeHangs = false;
+    restoreTimers?.();
+    setGlobal("EventSource", savedEventSource);
+  });
+
+  const exp = Math.floor(START / 1000) + 900;
+
+  function plain(answer: Handler = realtimeAnswer()) {
+    const api = stubApi(testClock(START), { "POST /api/realtime": answer });
+    return { api, pb: new PlainClient(api.fetch) };
+  }
+
+  test("a sign-in sends the subscriptions again on the guest's connection", async () => {
+    const { api, pb } = plain();
+    await pb.collection("open").subscribe("*", () => {});
+    const token = authToken(exp);
+    pb.authStore.save(token, record());
+    await pb.collection("priv").subscribe("*", () => {});
+
+    expect(fakeSources).toHaveLength(1);
+    const last = lastOf(realtimePosts(api));
+    expect(last?.headers.get("authorization")).toBe(token);
+    expect(last?.body).toEqual({ clientId: "client1", subscriptions: ["open/*", "priv/*"] });
+    await pb.realtime.unsubscribe();
+  });
+
+  test("a second listener waits for the topic's new authorization", async () => {
+    const { api, pb } = plain();
+    await pb.collection("priv").subscribe("*", () => {});
+    const token = authToken(exp);
+    pb.authStore.save(token, record());
+    await pb.collection("priv").subscribe("*", () => {});
+
+    expect(lastOf(realtimePosts(api))?.headers.get("authorization")).toBe(token);
+    await pb.realtime.unsubscribe();
+  });
+
+  test("a new token of the same record is sent once, and a record change not at all", async () => {
+    const { api, pb } = plain();
+    pb.authStore.save(authToken(exp), record());
+    await pb.collection("priv").subscribe("*", () => {});
+    expect(realtimePosts(api)).toHaveLength(1);
+
+    pb.authStore.save(pb.authStore.token, { ...record(), name: "changed" });
+    await settle();
+    expect(realtimePosts(api)).toHaveLength(1);
+
+    pb.authStore.save(authToken(exp + 60), record());
+    await settle();
+    expect(realtimePosts(api)).toHaveLength(2);
+    expect(fakeSources).toHaveLength(1);
+    await pb.realtime.unsubscribe();
+  });
+
+  test("after a user switch, subscribe() resolves once the new connection has the topic", async () => {
+    const { api, pb } = plain();
+    pb.authStore.save(authToken(exp), record());
+    await pb.collection("open").subscribe("*", () => {});
+    const other = authToken(exp, "u2");
+    pb.authStore.save(other, record("u2"));
+    await pb.collection("priv").subscribe("*", () => {});
+
+    expect(fakeSources).toHaveLength(2);
+    expect(pb.realtime.isConnected).toBe(true);
+    const last = lastOf(realtimePosts(api));
+    expect(last?.headers.get("authorization")).toBe(other);
+    expect(last?.body).toEqual({ clientId: "client2", subscriptions: ["open/*", "priv/*"] });
+    await pb.realtime.unsubscribe();
+  });
+
+  test("a subscribe() in flight during a user switch waits for the new connection", async () => {
+    const { api, pb } = plain();
+    pb.authStore.save(authToken(exp), record());
+    await pb.collection("open").subscribe("*", () => {});
+
+    fakeRealtimeHangs = true;
+    const subscribing = pb.collection("priv").subscribe("*", () => {});
+    await settle();
+    fakeRealtimeHangs = false;
+    const other = authToken(exp, "u2");
+    pb.authStore.save(other, record("u2"));
+    await subscribing;
+
+    expect(pb.realtime.isConnected).toBe(true);
+    expect(lastOf(realtimePosts(api))?.headers.get("authorization")).toBe(other);
+    expect(lastOf(realtimePosts(api))?.body).toEqual({
+      clientId: "client2",
+      subscriptions: ["open/*", "priv/*"],
+    });
+    await pb.realtime.unsubscribe();
+  });
+
+  test("a new authorization that the connection refuses gets a new connection", async () => {
+    const { api, pb } = plain((call) =>
+      (call.body as { clientId: string }).clientId === "client1" &&
+      call.headers.has("authorization")
+        ? new Response("{}", { status: 403 })
+        : new Response(null, { status: 204 }),
+    );
+    await pb.collection("open").subscribe("*", () => {});
+    pb.authStore.save(authToken(exp), record());
+    await settle();
+
+    expect(pb.realtime.isConnected).toBe(true);
+    expect(pb.realtime.clientId).toBe("client2");
+    expect(realtimePosts(api)).toHaveLength(3);
+    await pb.realtime.unsubscribe();
+  });
+
+  test("replacing the auth store follows the new one, and leaves the old one", async () => {
+    const { api, pb } = plain();
+    const first = pb.authStore;
+    await pb.collection("open").subscribe("*", () => {});
+    const store = new BaseAuthStore();
+    store.save(authToken(exp), record());
+    pb.authStore = store;
+    await settle();
+    expect(realtimePosts(api)).toHaveLength(2);
+
+    first.save(authToken(exp, "u2"), record("u2"));
+    await settle();
+    expect(realtimePosts(api)).toHaveLength(2);
+    expect(fakeSources).toHaveLength(1);
     await pb.realtime.unsubscribe();
   });
 });

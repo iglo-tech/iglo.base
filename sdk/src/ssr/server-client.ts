@@ -128,6 +128,7 @@ export class ServerClient extends Client {
     // A 401 from an ordinary data call never logs the user out here: only the session check
     // decides it (docs/design/13-ssr.md), so the SDK's clear on 401 is off for this client.
     this.autoClearAuthStore(false);
+    this.autoAuthRefresh(false);
 
     // Auth changes the app makes on this client (authWithPassword, authStore.clear(), ...)
     // write or clear the cookie and update the cache. Changes made by this client during a

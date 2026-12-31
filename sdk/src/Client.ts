@@ -16,7 +16,8 @@ import { SQLService } from "@sdk/services/SQLService";
 import { BatchService } from "@sdk/services/BatchService";
 import type { RecordModel } from "@sdk/tools/dtos";
 import { normalizeUnknownQueryParams, serializeQueryParams } from "@sdk/tools/options";
-import type { SendOptions, FileOptions } from "@sdk/tools/options";
+import type { SendOptions, FileOptions, RecordOptions } from "@sdk/tools/options";
+import { unrefTimer } from "@sdk/tools/timers";
 import { isFormData, convertToFormDataIfNeeded } from "@sdk/tools/formdata";
 
 // @todo remove after upgrading the Node.js dev setup
@@ -35,6 +36,16 @@ export interface BeforeSendResult {
   options?: LooseObject;
 }
 
+/** The longest delay `setTimeout` takes (2^31 - 1 ms, about 24.8 days). */
+const MAX_TIMER_MS = 2_147_483_647;
+/** How long before its expiry the auth token is refreshed. */
+const AUTH_REFRESH_BEFORE_EXPIRY_MS = 6000;
+/**
+ * Auto refreshes are at least this far apart, for a device clock that is ahead of the server's.
+ * It is below the shortest token lifetime that the server accepts (10s).
+ */
+const MIN_AUTH_REFRESH_INTERVAL_MS = 5000;
+
 /**
  * PocketBase JS Client.
  */
@@ -49,6 +60,7 @@ export default class Client {
    * @deprecated Please replace with baseURL.
    */
   get baseUrl(): string {
+    console.warn("Deprecated: replace pb.baseUrl with pb.baseURL");
     return this.baseURL;
   }
 
@@ -57,6 +69,7 @@ export default class Client {
    * @deprecated Please replace with baseURL.
    */
   set baseUrl(v: string) {
+    console.warn("Deprecated: replace pb.baseUrl with pb.baseURL");
     this.baseURL = v;
   }
 
@@ -122,7 +135,25 @@ export default class Client {
   /**
    * A replaceable instance of the local auth store service.
    */
-  authStore: BaseAuthStore;
+  private _authStore!: BaseAuthStore;
+
+  get authStore(): BaseAuthStore {
+    return this._authStore;
+  }
+
+  set authStore(store: BaseAuthStore) {
+    this._authStore = store;
+
+    if (store.token && !store.isValid) {
+      store.clear();
+    }
+
+    this.autoAuthRefreshOnChangeRemoveFunc?.();
+    this.autoAuthRefreshOnChangeRemoveFunc = store.onChange(() => {
+      this.scheduleAuthRefresh();
+      this.syncRealtimeAuth();
+    }, true);
+  }
 
   /**
    * An instance of the service that handles the **Settings APIs**.
@@ -173,6 +204,11 @@ export default class Client {
   private recordServices: { [key: string]: RecordService } = {};
   private enableAutoCancellation: boolean = true;
   private enableAutoClearAuthStore: boolean = true;
+  private enableAutoAuthRefresh: boolean = true;
+  private autoAuthRefreshTimeoutId?: ReturnType<typeof setTimeout>;
+  private autoAuthRefreshOptions: RecordOptions = {};
+  private lastAutoAuthRefreshAt: number = -Infinity;
+  private autoAuthRefreshOnChangeRemoveFunc?: () => void;
 
   constructor(baseURL = "/", authStore?: BaseAuthStore | null, lang = "en-US") {
     this.baseURL = baseURL;
@@ -205,6 +241,7 @@ export default class Client {
    * collection named "_superusers", aka. you can use directly collection("_superusers").
    */
   get admins(): RecordService {
+    console.warn("Deprecated: replace pb.admins with pb.collection('_superusers')");
     return this.collection("_superusers");
   }
 
@@ -244,6 +281,21 @@ export default class Client {
    */
   autoCancellation(enable: boolean): Client {
     this.enableAutoCancellation = !!enable;
+
+    return this;
+  }
+
+  /**
+   * Enable or disable the auto authentication refresh requests that
+   * are sent 6s before the current auth store token expires.
+   *
+   * Note that the auto auth refresh works only if the loaded auth
+   * store token is not expired and it is normal refreshable token
+   * (aka. it is not impersonate token).
+   */
+  autoAuthRefresh(enable = true): Client {
+    this.enableAutoAuthRefresh = !!enable;
+    this.scheduleAuthRefresh();
 
     return this;
   }
@@ -454,6 +506,9 @@ export default class Client {
       options.body = JSON.stringify(options.body);
     }
 
+    // the session that the request belongs to
+    const sessionToken = this.authStore.token;
+
     // early throw an abort error in case the request was already cancelled
     const fetchFunc = options.fetch || fetch;
 
@@ -499,12 +554,58 @@ export default class Client {
         })
         // oxlint-disable-next-line typescript/use-unknown-in-catch-callback-variable -- the rejection value is read as an Error or ClientResponseError; unknown needs a cast that the rule forbids
         .catch((error: ClientResponseError) => {
-          if (this.enableAutoClearAuthStore && error.status == 401) {
+          if (
+            this.enableAutoClearAuthStore &&
+            error.status == 401 &&
+            // a late 401 must not end a session that started in the meantime
+            this.authStore.token === sessionToken
+          ) {
             this.authStore.clear();
           }
 
           throw error;
         })
+    );
+  }
+
+  /** Brings the realtime connection in line with the auth store after each change of it. */
+  protected syncRealtimeAuth(): void {
+    // not set yet while the constructor assigns the initial store
+    this.realtime?.syncAuth();
+  }
+
+  /** Replaces the pending auto refresh (if any) with one for the current auth store token. */
+  private scheduleAuthRefresh(): void {
+    clearTimeout(this.autoAuthRefreshTimeoutId);
+    this.autoAuthRefreshTimeoutId = undefined;
+
+    const store = this.authStore;
+    const { exp, refreshable, collectionId } = store.tokenPayload;
+    if (
+      !this.enableAutoAuthRefresh ||
+      !store.isValid ||
+      typeof exp !== "number" ||
+      refreshable === false ||
+      typeof collectionId !== "string" ||
+      !collectionId
+    ) {
+      return;
+    }
+
+    const now = Date.now();
+    const sinceLast = Math.max(0, now - this.lastAutoAuthRefreshAt);
+    const delay = Math.max(
+      Math.min(exp * 1000 - now, MAX_TIMER_MS) - AUTH_REFRESH_BEFORE_EXPIRY_MS,
+      MIN_AUTH_REFRESH_INTERVAL_MS - sinceLast,
+      0,
+    );
+    this.autoAuthRefreshTimeoutId = unrefTimer(
+      setTimeout(() => {
+        this.lastAutoAuthRefreshAt = Date.now();
+        this.collection(collectionId)
+          .authRefresh(this.autoAuthRefreshOptions)
+          .catch(() => {});
+      }, delay),
     );
   }
 
@@ -529,8 +630,10 @@ export default class Client {
     options.query = Object.assign({}, options.params, options.query);
     if (options.requestKey === undefined) {
       if (options.$autoCancel === false || options.query.$autoCancel === false) {
+        console.warn("`$autoCancel:false` is deprecated, please replace it with `requestKey:null`");
         options.requestKey = null;
       } else if (options.$cancelKey || options.query.$cancelKey) {
+        console.warn("`$cancelKey` is deprecated, please replace it with `requestKey`");
         options.requestKey = options.$cancelKey || (options.query.$cancelKey as string | undefined);
       }
     }

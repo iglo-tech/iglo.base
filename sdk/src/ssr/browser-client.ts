@@ -9,6 +9,7 @@ import { BaseAuthStore } from "@sdk/stores/BaseAuthStore";
 import type { AuthRecord } from "@sdk/stores/BaseAuthStore";
 import { cookieParse } from "@sdk/tools/cookie";
 import { getTokenPayload } from "@sdk/tools/jwt";
+import { unrefTimer } from "@sdk/tools/timers";
 import type { Loose } from "@sdk/tools/loose";
 import type { SendOptions } from "@sdk/tools/options";
 import {
@@ -72,7 +73,7 @@ export interface CreateBrowserClientOptions {
 }
 
 const defaultTimers: BrowserTimers = {
-  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  setTimeout: (callback, ms) => unrefTimer(setTimeout(callback, ms)),
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
@@ -91,18 +92,6 @@ async function responseError(url: string, res: Response): Promise<ClientResponse
     // not JSON: the status is the error
   }
   return new ClientResponseError({ url, status: res.status, data });
-}
-
-/**
- * Who a token is for, as the realtime service's server sees it: `collectionId/id`, or `""` for
- * no token (a guest). Two tokens with the same identity are the same record.
- */
-function identityOf(token: string): string {
-  if (!token) {
-    return "";
-  }
-  const payload = getTokenPayload(token);
-  return `${payload.collectionId ?? ""}/${payload.id ?? ""}`;
 }
 
 /**
@@ -148,11 +137,10 @@ export class BrowserClient extends Client {
   private _offsetMs: number = 0;
   // when the last successful renewal happened (this device's clock), for the renewal floor
   private _lastRenewedAt: number | undefined = undefined;
-  // the identity the realtime connection's authorization was last submitted for
-  private _realtimeIdentity: string;
 
   constructor(options: CreateBrowserClientOptions) {
     super(options.url, new BaseAuthStore(), options.lang ?? "en-US");
+    this.autoAuthRefresh(false);
     this._options = options;
     this._clock = options.clock ?? Date.now;
     this._timers = options.timers ?? defaultTimers;
@@ -169,10 +157,9 @@ export class BrowserClient extends Client {
     if (seeded) {
       this.authStore.save(seeded.token, seeded.record);
     }
-    this._realtimeIdentity = identityOf(this.authStore.token);
 
     // every change of the token (renewal, sign-out, expiry, a new sign-in) reschedules the
-    // renewal and brings the realtime connection in line with the new authorization
+    // renewal; the base client brings the realtime connection in line with it
     this.authStore.onChange(() => this._authChanged());
     this._schedule();
   }
@@ -281,15 +268,6 @@ export class BrowserClient extends Client {
   private _authChanged(): void {
     this._retries = 0;
     this._schedule();
-
-    const identity = identityOf(this.authStore.token);
-    const sameRecord = identity === this._realtimeIdentity;
-    this._realtimeIdentity = identity;
-    // Upstream accepts a new token for the same record on a live connection, and refuses any
-    // other change with 403 (apis/realtime.go). A different user, or a sign-out, gets a new
-    // connection, so its client ID is authorized with the current token or as a guest.
-    const update = sameRecord ? this.realtime.resubmit() : this.realtime.reconnect();
-    update.catch(() => {});
   }
 
   private _schedule(): void {
