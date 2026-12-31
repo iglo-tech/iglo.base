@@ -325,9 +325,13 @@ async function batchTransaction(e: RequestEvent): Promise<HandlerResult> {
 // the files a batch stores before its transaction opens
 function uploadTargets(e: RequestEvent, items: ReadonlyArray<PreparedItem>): Array<UploadTarget> {
   const targets: Array<UploadTarget> = [];
+  let afterDelete = false;
 
   for (const item of items) {
     const { action, ir, request, requestInfo } = item;
+    if (action?.handler === recordDelete) {
+      afterDelete = true;
+    }
     if (
       action === null ||
       action.handler === recordDelete ||
@@ -377,24 +381,12 @@ function uploadTargets(e: RequestEvent, items: ReadonlyArray<PreparedItem>): Arr
       action.handler === recordUpdate
         ? action.id
         : toString(Object.hasOwn(ir.body, "id") ? ir.body["id"] : "");
-    const operation =
-      action.handler === recordUpdate ||
-      (action.upsert && recordId !== "" && recordExistsForUpload(e.app, collection, recordId))
-        ? "update"
-        : "create";
-    targets.push({ collection, recordId, operation, files });
+    // an earlier delete, or its cascade, may free the id
+    const mustBeNew = action.handler === recordCreate && !action.upsert && !afterDelete;
+    targets.push({ collection, recordId, mustBeNew, files });
   }
 
   return targets;
-}
-
-function recordExistsForUpload(app: App, collection: Collection, id: string): boolean {
-  try {
-    findRecordById(app, collection, id);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 // -------------------------------------------------------------------

@@ -301,6 +301,22 @@ describe("with S3 file storage", () => {
     expect(s3.requests.map((r) => `${r.method} ${r.path}`)).toContain(`DELETE ${put?.path}`);
   });
 
+  test("createData with an existing record's id sends nothing to its directory", async () => {
+    useProvider("oidc", mappedAvatar);
+    const s3 = useS3(stored);
+    const { id } = findAuthRecordByEmail(app, "users", "test2@example.com");
+
+    const { status, json } = await signIn(options(oauth2User()), {
+      provider: "oidc",
+      createData: { id },
+    });
+    s3.stop();
+
+    expect(status).toBe(400);
+    expect(Object.keys(json["data"] as JsonObject)).toEqual(["id"]);
+    expect(s3.requests.map((r) => `${r.method} ${r.path}`)).toEqual([]);
+  });
+
   test("an avatar that cannot be stored fails the sign-up", async () => {
     useProvider("oidc", mappedAvatar);
     const s3 = useS3(

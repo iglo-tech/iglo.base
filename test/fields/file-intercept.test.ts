@@ -1,5 +1,6 @@
 // Upstream: core/field_file_test.go (TestFileFieldIntercept,
-// TestFileFieldInterceptTx, checkRecordFiles)
+// TestFileFieldInterceptTx, TestFileFieldInvalidNewRecordIdConflict,
+// TestFileFieldCreateRecordWithManyFileFields, checkRecordFiles)
 //
 // The other tests of the file are in file.test.ts. These save records of
 // the fixture's demo1 collection through the record save chain
@@ -15,7 +16,8 @@ import type { TextField } from "@/fields/text";
 import { newRecord } from "@/records/record-model";
 import type { Record } from "@/records/record-model";
 import type { RecordsApp } from "@/records/record-query";
-import { saveRecord, saveRecordSync } from "@/records/record-save";
+import { findFirstRecordByFilter } from "@/records/record-query-filter";
+import { saveRecord, saveRecordNoValidate, saveRecordSync } from "@/records/record-save";
 import { NewFileFromBytes } from "@/tools/filesystem/file";
 import type { File } from "@/tools/filesystem/file";
 import type { Reader } from "@/tools/filesystem/blob/bucket";
@@ -71,6 +73,19 @@ function checkRecordFiles(app: RecordsApp, record: Record, expectedKeys: Array<s
     expect(objectKeys.toSorted()).toEqual(
       expectedKeys.map((k) => record.baseFilesPath() + "/" + k).toSorted(),
     );
+  } finally {
+    fsys.close();
+  }
+}
+
+function storedBytes(app: RecordsApp, path: string): Uint8Array {
+  const fsys = app.filesystem.newFilesystem();
+  try {
+    const reader = fsys.getReader(path) as Reader;
+    const bytes = new Uint8Array(reader.size);
+    reader.read(bytes);
+    reader.close();
+    return bytes;
   } finally {
     fsys.close();
   }
@@ -232,7 +247,60 @@ describe("TestFileFieldInterceptTx", () => {
   });
 });
 
-describe("TestFileFieldNewRecordFileSafety", () => {
+describe("TestFileFieldInvalidNewRecordIdConflict", () => {
+  let app: TestCollectionsApp;
+  let demo1: Collection;
+  let existing: Record;
+  let existingFile: string;
+
+  beforeAll(() => {
+    app = openTestApp();
+    demo1 = findCollectionByNameOrId(app, "demo1");
+    existing = findFirstRecordByFilter(app, demo1, "file_one != '' && file_many:length=0");
+    existingFile = existing.getString("file_one");
+  });
+
+  afterAll(() => {
+    app.cleanup();
+  });
+
+  test("path as id", async () => {
+    const record = newRecord(demo1);
+    record.set("id", existing.id + "/" + existingFile);
+    record.set("file_one", await NewFileFromBytes(content, "new1.txt"));
+
+    expect(await errorOfAsync(saveRecord(app, record))).not.toBeNull();
+
+    checkRecordFiles(app, existing, [existingFile]);
+    checkRecordFiles(app, record, []);
+  });
+
+  // save skips the validators in the second case, so only the file
+  // operations' own check protects the existing file
+  for (const [name, save] of [
+    ["valid but existing id with overwritten file name", saveRecord],
+    ["the same without the record validators", saveRecordNoValidate],
+  ] as const) {
+    test(name, async () => {
+      const path = existing.baseFilesPath() + "/" + existingFile;
+      const original = storedBytes(app, path);
+      const file = await NewFileFromBytes(new TextEncoder().encode("existing_id"), "new1.txt");
+      file.name = existingFile;
+
+      const record = newRecord(demo1);
+      record.set("id", existing.id);
+      record.set("file_one", file);
+
+      expectValidationErrors(await errorOfAsync(save(app, record)), ["id"]);
+
+      expect(original.length).toBeGreaterThan(0);
+      expect(storedBytes(app, path)).toEqual(original);
+      checkRecordFiles(app, existing, [existingFile]);
+    });
+  }
+});
+
+describe("TestFileFieldCreateRecordWithManyFileFields", () => {
   let app: TestCollectionsApp;
   let demo1: Collection;
 
@@ -245,63 +313,14 @@ describe("TestFileFieldNewRecordFileSafety", () => {
     app.cleanup();
   });
 
-  test("rejects an existing id before touching the existing record files", async () => {
-    const existing = newRecord(demo1);
-    existing.set("text", "existing");
-    existing.set(
-      "file_one",
-      await NewFileFromBytes(new TextEncoder().encode("original"), "same.txt"),
-    );
-    await saveRecord(app, existing);
-
-    const conflicting = newRecord(demo1);
-    conflicting.set("id", existing.id);
-    conflicting.set("text", "conflict");
-    conflicting.set(
-      "file_one",
-      await NewFileFromBytes(new TextEncoder().encode("replacement"), "same.txt"),
-    );
-
-    expectValidationErrors(await errorOfAsync(saveRecord(app, conflicting)), ["id"]);
-    const storedName = existing.getString("file_one");
-    checkRecordFiles(app, existing, [storedName]);
-
-    const fsys = app.filesystem.newFilesystem();
-    try {
-      const reader = fsys.getReader(existing.baseFilesPath() + "/" + storedName) as Reader;
-      const bytes = new Uint8Array(reader.size);
-      reader.read(bytes);
-      expect(new TextDecoder().decode(bytes)).toBe("original");
-      reader.close();
-    } finally {
-      fsys.close();
-    }
-  });
-
-  test("creates a record with multiple file fields", async () => {
+  test("creates a record with several file fields", async () => {
+    const [f1, f2, f3] = (await newFiles()) as [File, File, File, File];
     const record = newRecord(demo1);
-    record.set("text", "multiple files");
-    record.set("file_one", await NewFileFromBytes(content, "single.txt"));
-    record.set("file_many", [
-      await NewFileFromBytes(content, "many1.txt"),
-      await NewFileFromBytes(content, "many2.txt"),
-    ]);
+    record.set("file_one", f1);
+    record.set("file_many", [f2, f3]);
 
     expect(await errorOfAsync(saveRecord(app, record))).toBeNull();
-    checkRecordFiles(app, record, [
-      record.getString("file_one"),
-      ...toUniqueStringSlice(record.getRaw("file_many")),
-    ]);
-  });
-
-  test("rejects an invalid id before upload", async () => {
-    const record = newRecord(demo1);
-    record.set("id", "bad/id");
-    record.set("text", "invalid id");
-    record.set("file_one", await NewFileFromBytes(content, "invalid.txt"));
-
-    expect(await errorOfAsync(saveRecord(app, record))).not.toBeNull();
-    checkRecordFiles(app, record, []);
+    checkRecordFiles(app, record, [f1.name, f2.name, f3.name]);
   });
 
   test("rejects a missing id before upload", async () => {

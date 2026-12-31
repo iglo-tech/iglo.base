@@ -568,7 +568,7 @@ function avatarUploadTargets(app: RecordsApp, s: OAuth2Submit): Array<UploadTarg
     {
       collection: s.collection,
       recordId: toString(id ?? ""),
-      operation: s.record === undefined ? "create" : "update",
+      mustBeNew: s.record === undefined,
       files: [s.avatar],
     },
   ];

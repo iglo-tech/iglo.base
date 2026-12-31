@@ -477,19 +477,51 @@ describe("batch", () => {
   test("a conflicting batch create leaves the existing S3 record files intact", async () => {
     await createBoth("fsingle", "conflict", [textFile("doc", "protected.txt", "original")]);
 
+    const conflict = (t: Target): Promise<Res> => {
+      const record = t.side.records.get("conflict") as JsonObject;
+      const { body, contentType } = batch([post("fsingle", { id: record["id"] })], () => [
+        textFile("requests.0.doc", String(record["doc"]), "replacement"),
+      ])(t.side);
+      return req(t.side.url, "POST", "/api/batch", body, contentType);
+    };
+
+    // not compared: v0.42.3 stores the file first and fails with the insert's
+    // validation_not_unique, v0.43.2 and later check the id before the upload
+    expect((await conflict(up)).status).toBe(400);
+    ig.proxy.requests.length = 0;
+    const res = await conflict(ig);
+    expect(res.status).toBe(400);
+    expect(JSON.parse(res.text)).toMatchObject({
+      data: {
+        requests: {
+          "0": { response: { data: { id: { code: "validation_invalid_or_existing_id" } } } },
+        },
+      },
+    });
+    expect(methods(ig.proxy.requests)).toEqual([]);
+    await settledBuckets();
+    expect(await compareBucketsPaired("conflict")).toEqual([]);
+  });
+
+  test("a batch create takes the id that an earlier item deletes", async () => {
+    await createBoth("fsingle", "freed", [textFile("doc", "old.txt")]);
+
     const [res] = await same(
       "POST",
       () => "/api/batch",
       (side) => {
-        const record = side.records.get("conflict") as JsonObject;
-        return batch([post("fsingle", { id: record["id"] })], () => [
-          textFile("requests.0.doc", String(record["doc"]), "replacement"),
-        ])(side);
+        const id = recordId(side, "freed");
+        return batch(
+          [
+            { method: "DELETE", url: `/api/collections/fsingle/records/${id}` },
+            post("fsingle", { id }),
+          ],
+          () => [textFile("requests.1.doc", "new.txt")],
+        )(side);
       },
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
     await settledBuckets();
-    expect(await compareBucketsPaired("conflict")).toEqual([]);
   });
 
   test("an existing record's id is not held to the current id rules", async () => {

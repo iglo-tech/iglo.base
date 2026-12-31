@@ -34,6 +34,7 @@ import {
   DefaultFieldHelpValidationRule,
   DefaultFieldIdValidationRule,
   DefaultFieldNameValidationRule,
+  FieldNameId,
   InterceptorActionCreateExecute,
   InterceptorActionUpdateExecute,
   internalCustomFieldKeyPrefix,
@@ -84,7 +85,7 @@ import {
 import type { GoInt } from "@/tools/types/go-json";
 import type { JSONArray } from "@/tools/types/json-array";
 import { Each } from "@/validation/each";
-import { NewError } from "@/validation/error";
+import { Errors, NewError } from "@/validation/error";
 import { Length } from "@/validation/length";
 import { Match } from "@/validation/match";
 import { Max, Min } from "@/validation/minmax";
@@ -92,7 +93,6 @@ import { NotIn } from "@/validation/not-in";
 import { ErrRequired } from "@/validation/required";
 import { Field as StructField, ValidateStruct } from "@/validation/struct";
 import { By } from "@/validation/validation";
-import { Errors } from "@/validation/error";
 import { UploadedFileMimeType, UploadedFileSize } from "@/validators/file";
 import { UniqueId } from "@/validators/db";
 import { isInstance } from "@/tools/types/is-instance";
@@ -605,6 +605,8 @@ export class FileField
     app: InterceptorApp,
     record: InterceptorRecord,
   ): StorageSteps<void> {
+    // upstream also deletes inside this transaction. Network calls never run
+    // in one, and a local delete follows without giving up the event loop.
     app.runInTransaction((txApp) => this.validateRecordForFilesOP(txApp, record));
     const fsys = app.newFilesystem();
     try {
@@ -830,6 +832,9 @@ export class FileField
     return [[], null];
   }
 
+  // validateRecordForFilesOP performs minimal checks to ensure that
+  // the record can be safely utilized for file operations. Throws the
+  // validation Errors.
   private validateRecordForFilesOP(app: InterceptorApp, record: InterceptorRecord): void {
     if (!record.isNew()) {
       return;
@@ -837,23 +842,23 @@ export class FileField
 
     if (record.id === "") {
       throw new Errors({
-        id: NewError("validation_missing_id", "The record id is missing."),
+        [FieldNameId]: NewError("validation_missing_id", "The record id is missing."),
       });
     }
 
-    const idField = [...record.collection().fields].find((field) => field.getName() === "id");
+    const idField = [...record.collection().fields].find((f) => f.getName() === FieldNameId);
     if (!isInstance(TextField, idField)) {
-      throw new Errors({ id: new Error("expect TextField instance for the id field") });
+      throw new Errors({ [FieldNameId]: new Error("expect TextField instance for the id field") });
     }
 
     const idError = idField.validatePlainValue(record.id);
     if (idError !== null) {
-      throw new Errors({ id: idError });
+      throw new Errors({ [FieldNameId]: idError });
     }
 
     const uniqueIdError = UniqueId(app.concurrentDB(), record.tableName())(record.id);
     if (uniqueIdError !== null) {
-      throw new Errors({ id: uniqueIdError });
+      throw new Errors({ [FieldNameId]: uniqueIdError });
     }
   }
 
