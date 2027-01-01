@@ -3,6 +3,7 @@
 // the rate limit window on an injected clock, hostile values in the page, its
 // headers, and what is logged.
 
+import { heapStats } from "bun:jsc";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 
 import { newRouter } from "@/apis/base";
@@ -183,4 +184,66 @@ test("the warnings name the client and never the code or the key", async () => {
   const text = JSON.stringify(warnings);
   expect(text).not.toContain("secret_code");
   expect(text).not.toContain(key);
+});
+
+const redirectFrom = (client: Client, code: string, ip: string): Promise<Response> =>
+  serveTest(mux, {
+    method: "POST",
+    target: "/api/oauth2-redirect",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ code, state: client.id() }).toString(),
+    remoteAddr: `${ip}:1234`,
+  });
+
+function heldBytes(): number {
+  Bun.gc(true);
+  const { heapSize, extraMemorySize } = heapStats();
+  return heapSize + extraMemorySize;
+}
+
+test("unanswered redirects of one client hold no memory and leave its own sign-in alone", async () => {
+  const { client, sent } = connect("192.0.2.1");
+  const key = keyOf(await (await redirect(client, "own_code")).text());
+  await redirectFrom(client, "warm-up", "198.51.100.1");
+
+  const before = heldBytes();
+  for (let i = 0; i < 300; i++) {
+    const code = String(i).padEnd(200_000, "x");
+    const res = await redirectFrom(client, code, `198.51.100.${i % 250}`);
+    expect(res.status).toBe(200);
+    await res.arrayBuffer();
+  }
+  // the codes add up to 60 MB
+  expect(heldBytes() - before).toBeLessThan(15_000_000);
+
+  const res = await confirm({ state: client.id(), key });
+  expect(res.headers.get("Location")).toBe(success);
+  expect(sent).toEqual([`{"state":"${client.id()}","code":"own_code"}`]);
+});
+
+test("a key works only for its own client and only as issued", async () => {
+  const first = connect("192.0.2.1");
+  const second = connect("192.0.2.1");
+  const key = keyOf(await (await redirect(first.client)).text());
+  await redirect(second.client);
+
+  const changed = (key.startsWith("A") ? "B" : "A") + key.slice(1);
+  for (const [{ client, sent }, value] of [
+    [second, key],
+    [first, changed],
+  ] as const) {
+    const res = await confirm({ state: client.id(), key: value });
+    expect(res.headers.get("Location")).toBe(failure);
+    expect(sent).toEqual([
+      `{"state":"${client.id()}","code":"","error":"Missing or invalid OAuth2 client data."}`,
+    ]);
+  }
+});
+
+test("the confirmed code is the redirect's, byte for byte", async () => {
+  const { client, sent } = connect("192.0.2.1");
+  const code = `4/0A+b c&d="é€😀"<\\>`;
+  const key = keyOf(await (await redirectFrom(client, code, redirectIP)).text());
+  expect((await confirm({ state: client.id(), key })).headers.get("Location")).toBe(success);
+  expect(JSON.parse(sent[0] ?? "")).toEqual({ state: client.id(), code });
 });

@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { StdEncoding } from "@/tools/security/base64";
-import { decrypt, encrypt, encryptSync } from "@/tools/security/encrypt";
+import { decrypt, decryptSync, encrypt, encryptSync } from "@/tools/security/encrypt";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -120,5 +120,29 @@ describe("encryptSync", () => {
     expect(() => encryptSync(encoder.encode("123"), "test")).toThrow(
       "crypto/aes: invalid key size 4",
     );
+  });
+});
+
+describe("decryptSync", () => {
+  const key = "abcdabcdabcdabcdabcdabcdabcdabcd";
+
+  test("reads what encrypt and encryptSync write", async () => {
+    for (const text of ["", "123", "é€😀"]) {
+      const data = encoder.encode(text);
+      expect(decoder.decode(decryptSync(encryptSync(data, key), key))).toBe(text);
+      expect(decoder.decode(decryptSync(await encrypt(data, key), key))).toBe(text);
+    }
+  });
+
+  test("refuses another key, a changed or cut value and what is not base64", () => {
+    const sealed = encryptSync(encoder.encode("123"), key);
+    const bytes = StdEncoding.decodeString(sealed);
+    bytes[12] = (bytes[12] ?? 0) ^ 1;
+    expect(() => decryptSync(sealed, key.toUpperCase())).toThrow();
+    expect(() => decryptSync(sealed, "short")).toThrow();
+    for (const value of ["", "invalid", "pbRealtimeClientIP", sealed.slice(4)]) {
+      expect(() => decryptSync(value, key)).toThrow();
+    }
+    expect(() => decryptSync(StdEncoding.encodeToString(bytes), key)).toThrow();
   });
 });

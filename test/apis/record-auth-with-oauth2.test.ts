@@ -32,6 +32,7 @@ import { Token } from "@/oauth2/token";
 import { findFirstExternalAuthByExpr } from "@/records/external-auth-query";
 import { HashExp } from "@/db/dbx/expression";
 import { findAuthRecordByEmail } from "@/records/record-query";
+import { deleteRecord } from "@/records/record-save";
 import { Client } from "@/tools/subscriptions/client";
 
 import { openFixtureApp } from "@test/app/app";
@@ -690,4 +691,165 @@ test("synthetic OAuth create reports the final signup outcome once", async () =>
     await hooks.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+// with the verified email the OIDC adapter reports
+const person = (id: string): AuthUser => {
+  const email = id + "@example.com";
+  return new AuthUser({
+    id,
+    email,
+    username: "johndoe",
+    rawUser: { sub: id, email, email_verified: true },
+  });
+};
+
+const usernameOf = (res: { json: JsonObject }) => (res.json["record"] as JsonObject)["username"];
+
+const signUp = (id: string) => signIn(options(person(id)), { provider: "oidc" }, false);
+
+describe("a mapped username taken while the sign-up policy is asked", () => {
+  const mapped = new OAuth2KnownFields({ username: "username" });
+  interface Policy {
+    asked: Array<JsonObject>;
+    notified: Array<JsonObject>;
+    // runs while the nth question is open; false denies it
+    answer: (n: number) => Promise<boolean>;
+    drain: () => Promise<void>;
+  }
+
+  async function withPolicy(
+    fields: Array<string>,
+    run: (policy: Policy) => Promise<void>,
+  ): Promise<void> {
+    const directory = mkdtempSync(join(tmpdir(), "username-"));
+    const secret = crypto.randomUUID();
+    writeFileSync(
+      join(directory, "config.json"),
+      JSON.stringify({
+        appId: "brand",
+        collectionId: findCollectionByNameOrId(app, "users").id,
+        ip: "93.184.216.34",
+        url: "https://hooks.example.invalid/events",
+        secretEnv: "SIGNING_KEY",
+        notify: ["onRecordAfterCreateSuccess"],
+        policy: ["onRecordCreateRequest"],
+        fields,
+      }),
+    );
+    const policy: Policy = {
+      asked: [],
+      notified: [],
+      answer: () => Promise.resolve(true),
+      drain: () => hooks.drain(),
+    };
+    const hooks = Webhooks.open(
+      directory,
+      app.dataDir,
+      () => secret,
+      app.clock,
+      (message) => app.logger.error(message),
+      async (_url, _ip, body) => {
+        const event = JSON.parse(body) as { id: string; event: string; data: JsonObject };
+        if (event.event !== "onRecordCreateRequest") {
+          policy.notified.push(event.data);
+          return { body: Buffer.alloc(0) };
+        }
+        const allow = await policy.answer(policy.asked.push(event.data));
+        const reply = Buffer.from(JSON.stringify({ id: event.id, allow }));
+        return { body: reply, signature: signWebhook(secret, reply) };
+      },
+    );
+    try {
+      app.databases.webhooks = hooks;
+      await run(policy);
+    } finally {
+      app.databases.webhooks = undefined;
+      await hooks.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+
+  // "earlier" signs up while the policy is first asked about "later"
+  async function overtake(policy: Policy, allow: (n: number) => boolean = () => true) {
+    let earlier: Awaited<ReturnType<typeof signUp>> | undefined;
+    policy.answer = async (n) => {
+      if (n === 1) {
+        earlier = await signUp("earlier");
+      }
+      return allow(n);
+    };
+    const later = await signUp("later");
+    expect(earlier?.status).toBe(200);
+    expect(earlier && usernameOf(earlier)).toBe("johndoe");
+    return later;
+  }
+
+  beforeEach(() => useProvider("oidc", mapped));
+
+  test("the later sign-up gets another one, and the policy sees what is stored", async () => {
+    await withPolicy(["username"], async (policy) => {
+      const later = await overtake(policy);
+      expect(later.status).toBe(200);
+      expect(usernameOf(later)).toMatch(/^users\d+$/);
+      // later, earlier, then later again without the taken name
+      expect(policy.asked.map((data) => data["fields"])).toEqual([
+        { username: "johndoe" },
+        { username: "johndoe" },
+        {},
+      ]);
+      await policy.drain();
+      expect(policy.notified).toHaveLength(2);
+    });
+  });
+
+  test("a policy that is not shown the username is asked once", async () => {
+    await withPolicy(["name"], async (policy) => {
+      const later = await overtake(policy);
+      expect(later.status).toBe(200);
+      expect(usernameOf(later)).toMatch(/^users\d+$/);
+      expect(policy.asked).toHaveLength(2);
+    });
+  });
+
+  test("a refusal of the changed sign-up stores nothing", async () => {
+    await withPolicy(["username"], async (policy) => {
+      const later = await overtake(policy, (n) => n < 3);
+      expect(later.status).toBe(403);
+      expect(policy.asked).toHaveLength(3);
+      expect(() => findAuthRecordByEmail(app, "users", "later@example.com")).toThrow();
+      expect(() =>
+        findFirstExternalAuthByExpr(app, new HashExp({ providerId: "later" })),
+      ).toThrow();
+      await policy.drain();
+      expect(policy.notified).toHaveLength(1);
+    });
+  });
+
+  test("a name freed meanwhile is not stored when the policy approved the sign-up without it", async () => {
+    await withPolicy(["username"], async (policy) => {
+      expect((await signUp("earlier")).status).toBe(200);
+      policy.answer = async () => {
+        await deleteRecord(app, findAuthRecordByEmail(app, "users", "earlier@example.com"));
+        return true;
+      };
+      const later = await signUp("later");
+      expect(later.status).toBe(200);
+      expect(usernameOf(later)).toMatch(/^users\d+$/);
+      expect(policy.asked.at(-1)?.["fields"]).toEqual({});
+    });
+  });
+
+  test("the same identity signing up twice at once still gets one account", async () => {
+    await withPolicy(["username"], async (policy) => {
+      policy.answer = async (n) => {
+        if (n === 1) {
+          expect((await signUp("same")).status).toBe(200);
+        }
+        return true;
+      };
+      expect((await signUp("same")).status).toBe(400);
+      expect(policy.asked).toHaveLength(2);
+    });
+  });
 });

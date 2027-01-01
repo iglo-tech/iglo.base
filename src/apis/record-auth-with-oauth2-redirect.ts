@@ -25,8 +25,8 @@ import {
 import { RealtimeClientIPKey } from "@/realtime/realtime-events";
 import type { HandlerResult } from "@/server/handler";
 import { structOf } from "@/server/unmarshal-request-data";
+import { decryptSync, encryptSync } from "@/tools/security/encrypt";
 import { randomString } from "@/tools/security/random";
-import { isInstance } from "@/tools/types/is-instance";
 import type { Client } from "@/tools/subscriptions/client";
 import {
   anyType,
@@ -59,11 +59,33 @@ type OAuth2RedirectData = {
   AppleUser: string;
 };
 
-// What the client store holds under a confirmation key. A class, so that a
-// key naming another value of the store (the auth, the IP) is told apart, as
-// Go's type assertion does.
-class PendingRedirect {
-  constructor(readonly data: OAuth2RedirectData) {}
+// The client store key of the secret that seals the client's held codes.
+const confirmSecretStoreKey = "@oauth2ConfirmSecret";
+
+// Deliberate difference (docs/design/04-api-compatibility.md): upstream keeps
+// every held redirect in the client store until the client disconnects, with
+// no limit. Here the confirmation key is the code itself, encrypted with a
+// secret of the client, so any number of redirects costs one secret and none
+// can displace another. A key is valid as long as upstream's: while the client
+// is connected.
+function sealCode(client: Client, code: string): string {
+  const stored = client.get(confirmSecretStoreKey);
+  const secret = typeof stored === "string" ? stored : randomString(32);
+  client.set(confirmSecretStoreKey, secret);
+  return encryptSync(textToBytes(code), secret);
+}
+
+// the code of a confirmation key, "" for a key the client was not given
+function openCode(client: Client, key: string): string {
+  const secret = client.get(confirmSecretStoreKey);
+  if (typeof secret !== "string") {
+    return "";
+  }
+  try {
+    return bytesToText(decryptSync(key, secret));
+  } catch {
+    return "";
+  }
 }
 
 const confirmDataType = structOf([
@@ -152,8 +174,7 @@ export async function oauth2RedirectHandler(
       client.get(oauth2RequireConfirmationStoreKey) === true ||
       (connectionIP !== "" && userIP !== connectionIP)
     ) {
-      const key = randomString(50);
-      client.set(key, new PendingRedirect(data));
+      const key = sealCode(client, data.Code);
       return confirmationPage(e, data.State, key, connectionIP, userIP);
     }
   }
@@ -198,9 +219,9 @@ export async function oauth2RedirectConfirmHandler(
     return endOAuth2RedirectClient(e, client, failed);
   }
 
-  const pending = client.get(reqData.Key);
-  if (isInstance(PendingRedirect, pending)) {
-    return endOAuth2RedirectClient(e, client, pending.data);
+  const code = openCode(client, reqData.Key);
+  if (code !== "") {
+    return endOAuth2RedirectClient(e, client, { ...failed, Code: code });
   }
 
   failed.Error = "Missing or invalid OAuth2 client data.";

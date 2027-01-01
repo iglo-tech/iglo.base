@@ -6,8 +6,8 @@
 // aes.NewCipher it may be 16, 24 or 32 bytes (AES-128/192/256), upstream
 // uses 32 (AES-256).
 
-import { createCipheriv } from "node:crypto";
-import type { CipherGCM } from "node:crypto";
+import { createCipheriv, createDecipheriv } from "node:crypto";
+import type { CipherGCM, DecipherGCM } from "node:crypto";
 
 import { StdEncoding } from "@/tools/security/base64";
 
@@ -77,6 +77,32 @@ export async function decrypt(cipherText: string, key: string): Promise<Uint8Arr
         cipherBytes.slice(nonceSize),
       ),
     );
+  } catch (error) {
+    throw new Error("cipher: message authentication failed", { cause: error });
+  }
+}
+
+// decrypt for a synchronous caller (node:crypto's AES-GCM).
+export function decryptSync(cipherText: string, key: string): Uint8Array {
+  const raw = new TextEncoder().encode(key);
+  if (raw.length !== 16 && raw.length !== 24 && raw.length !== 32) {
+    throw new KeySizeError(raw.length);
+  }
+  const cipherBytes = StdEncoding.decodeString(cipherText);
+  if (cipherBytes.length < nonceSize + tagSize) {
+    throw new Error("cipher: message authentication failed");
+  }
+  const decipher = createDecipheriv(
+    `aes-${raw.length * 8}-gcm`,
+    raw,
+    cipherBytes.subarray(0, nonceSize),
+  ) as DecipherGCM;
+  decipher.setAuthTag(cipherBytes.subarray(-tagSize));
+  try {
+    return Buffer.concat([
+      decipher.update(cipherBytes.subarray(nonceSize, -tagSize)),
+      decipher.final(),
+    ]);
   } catch (error) {
     throw new Error("cipher: message authentication failed", { cause: error });
   }

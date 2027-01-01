@@ -72,6 +72,7 @@ import { Field, ValidateStruct } from "@/validation/struct";
 import { By } from "@/validation/validation";
 import type { RuleFunc } from "@/validation/validation";
 import { isInstance } from "@/tools/types/is-instance";
+import type { Webhooks } from "@/webhooks/delivery";
 
 // auth.NameApple
 const NameApple = "apple";
@@ -287,6 +288,7 @@ export async function recordAuthWithOAuth2(
     createData,
     record: authRecord,
     isNewRecord: authRecord === undefined,
+    mapUsername: true,
     avatar: undefined,
     createItem: undefined,
   };
@@ -309,11 +311,10 @@ export async function recordAuthWithOAuth2(
     if (limit) {
       return limit;
     }
-    const draft = oauth2CreatePayload(e.app, submit);
-    submit.approved = draft;
-    if (
-      !(await hooks.allow("onRecordCreateRequest", hooks.projection(collection, draft.payload)))
-    ) {
+    submit.approved = oauth2CreatePayload(e.app, submit);
+    // a name freed during the approval stays out of an approved draft without it
+    submit.mapUsername = submit.approved.usernameMapped;
+    if (!(await allowSignup(hooks, submit, submit.approved))) {
       return e.forbiddenError("", null);
     }
   }
@@ -325,7 +326,15 @@ export async function recordAuthWithOAuth2(
   const uploads = await preUploadFiles(e.app, avatarUploadTargets(e.app, submit));
 
   try {
-    oauth2Submit(e, submit, externalAuthRel);
+    if (oauth2Submit(e, submit, externalAuthRel) === "askAgain") {
+      // the mapped username is out of the draft now, so this happens only once
+      e.response.disableTimeout();
+      if (!hooks || !submit.approved || !(await allowSignup(hooks, submit, submit.approved))) {
+        await uploads.finish(false);
+        return e.forbiddenError("", null);
+      }
+      oauth2Submit(e, submit, externalAuthRel);
+    }
   } catch (error) {
     await uploads.finish(false);
     return firstApiError(error, e.badRequestError("Failed to authenticate.", error));
@@ -486,7 +495,10 @@ function oldCanAssignUsername(app: RecordsApp, collection: Collection, username:
 
 // RecordAuthWithOAuth2RequestEvent, with what the transaction needs prepared
 interface OAuth2Submit {
-  approved?: ReturnType<typeof oauth2CreatePayload>;
+  // the draft the sign-up policy approved
+  approved?: OAuth2Draft;
+  // false leaves the provider's username out of the draft, as a taken one is
+  mapUsername: boolean;
   collection: Collection;
   providerName: string;
   oauth2User: AuthUser;
@@ -500,9 +512,20 @@ interface OAuth2Submit {
   createItem: PreparedItem | undefined;
 }
 
-// the create payload of a new record; avatarField is the mapped file field
-// when the avatar should be downloaded into it
-function oauth2CreatePayload(app: RecordsApp, s: OAuth2Submit) {
+interface OAuth2Draft {
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the create payload: a JSON object of the record's field values, kept raw until the record validates them
+  payload: { [key: string]: unknown };
+  // the mapped file field when the avatar should be downloaded into it
+  avatarField: string;
+  usernameMapped: boolean;
+}
+
+function allowSignup(hooks: Webhooks, s: OAuth2Submit, draft: OAuth2Draft): Promise<boolean> {
+  return hooks.allow("onRecordCreateRequest", hooks.projection(s.collection, draft.payload));
+}
+
+// the create payload of a new record
+function oauth2CreatePayload(app: RecordsApp, s: OAuth2Submit): OAuth2Draft {
   // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the create payload: a JSON object of the record's field values, kept raw until the record validates them
   const payload: { [key: string]: unknown } = {};
   for (const [k, v] of Object.entries(s.createData ?? {})) {
@@ -526,13 +549,14 @@ function oauth2CreatePayload(app: RecordsApp, s: OAuth2Submit) {
   if (!has(mapped.name) && mapped.name !== "") {
     setOwn(payload, mapped.name, s.oauth2User.name);
   }
-  if (
+  const usernameMapped =
+    s.mapUsername &&
     !has(mapped.username) &&
     // no explicit username payload value and existing OAuth2 mapping
     mapped.username !== "" &&
     // extra checks for backward compatibility with earlier versions
-    oldCanAssignUsername(app, s.collection, s.oauth2User.username)
-  ) {
+    oldCanAssignUsername(app, s.collection, s.oauth2User.username);
+  if (usernameMapped) {
     setOwn(payload, mapped.username, s.oauth2User.username);
   }
 
@@ -554,7 +578,7 @@ function oauth2CreatePayload(app: RecordsApp, s: OAuth2Submit) {
     }
   }
 
-  return { payload, avatarField };
+  return { payload, avatarField, usernameMapped };
 }
 
 // the avatar stored before the transaction of the record's create opens
@@ -591,11 +615,15 @@ async function downloadAvatar(
   }
 }
 
+// "askAgain": nothing was written, because the username of the approved draft
+// is taken by now and the sign-up policy was shown it. s.approved is the draft
+// without it, for the policy to decide on outside the transaction.
 function oauth2Submit(
   e: RequestEvent,
   s: OAuth2Submit,
   optExternalAuth: ExternalAuth | undefined,
-): void {
+): "done" | "askAgain" {
+  let result: "done" | "askAgain" = "done";
   runInTransaction(e.app.databases, (txDatabases) => {
     const txApp: App = { ...e.app, databases: txDatabases };
 
@@ -611,7 +639,7 @@ function oauth2Submit(
       const draft = oauth2CreatePayload(txApp, s);
       if (txApp.databases.webhooks) {
         const current = findCachedCollectionByNameOrId(txApp, s.collection.name);
-        if (current.id !== s.collection.id || !isDeepStrictEqual(draft, s.approved)) {
+        if (current.id !== s.collection.id) {
           throw new Error("Signup changed during approval");
         }
         try {
@@ -637,6 +665,20 @@ function oauth2Submit(
             if (!isNoRows(error)) {
               throw error;
             }
+          }
+        }
+        if (!isDeepStrictEqual(draft, s.approved)) {
+          const { approved } = s;
+          if (!approved?.usernameMapped || draft.usernameMapped) {
+            throw new Error("Signup changed during approval");
+          }
+          s.mapUsername = false;
+          s.approved = draft;
+          const shown = (d: OAuth2Draft) =>
+            txApp.databases.webhooks?.projection(s.collection, d.payload);
+          if (!isDeepStrictEqual(shown(draft), shown(approved))) {
+            result = "askAgain";
+            return;
           }
         }
       }
@@ -716,6 +758,7 @@ function oauth2Submit(
       }
     }
   });
+  return result;
 }
 
 function sendOAuth2RecordCreateRequest(
