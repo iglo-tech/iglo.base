@@ -1,3 +1,8 @@
+## 1.3.1
+
+- `cancelAllRequests()` during a sign-in or a `subscribe()` no longer leaves the realtime connection with the old authorization or without the new topic. A cancelled subscriptions request is sent again, with a growing pause if it is cancelled repeatedly. `unsubscribe()` ends it.
+- A `401` clears `pb.authStore` only when the request was sent with the store's current token. A request that an async `beforeSend` held while the user switched no longer signs the new user out. A request whose `Authorization` header was removed by `beforeSend` counts for the session that started it.
+
 ## 1.3.0
 
 - Forked from the PocketBase JavaScript SDK v0.30.0 (`fc672861cd943c51e3a68cfcda1399a2e0bed620`), up from v0.29.0.

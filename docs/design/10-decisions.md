@@ -322,6 +322,7 @@ Tasks P.11 and P.12, owner direction 2026-11-07: "I want own the SDK, start with
 - **Why:** the owner wants a client that follows iglo.base. The SDK is a client library, not a server extension surface (D5 is unaffected); it adds a second published artifact next to the executables and the Docker image.
 - **Considered:** a separate repository (rejected by the owner); the unscoped `iglo.base` (matched the project and was free on 2026-11-07; replaced on 2026-11-12, see below); a scoped `@iglo-tech/...` name (rejected on 2026-11-07 because it needs an npm organization, which the owner later chose as `iglo.tech`); GitHub Packages (consumers would need registry auth even for a public package).
 - **Amended 2026-11-12 (owner):** package name `@iglo.tech/iglo.base` (owner, 2026-11-12), published under the npm organization `iglo.tech`; replaces `iglo.base`. The package is public (`publishConfig.access`). Owner decision: no npm tokens. The first publish is manual, with the owner's interactive `npm login` and `npm logout` afterwards, so the `NPM_TOKEN` bootstrap described under **Versions** is withdrawn; the trusted publisher then validates within 2 days with a throwaway prerelease. Task P.14; [releasing.md](../releasing.md#one-time-npm-setup).
+- **Amended 2027-01-01 (owner):** the SDK is meant to be something else than PocketBase's. Upstream changes are ported when they help iglo.base's users, not to stay identical; better behavior may differ and is listed in `sdk/README.md`. The compatible public API stays.
 
 ## D38. SSR in the SDK
 

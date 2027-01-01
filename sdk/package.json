@@ -1,6 +1,6 @@
 {
   "name": "@iglo.tech/iglo.base",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "JavaScript SDK for iglo.base (fork of the PocketBase JavaScript SDK v0.30.0)",
   "keywords": [
     "iglo.base",
