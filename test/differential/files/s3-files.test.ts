@@ -310,6 +310,46 @@ const post = (collection: string, body: unknown = {}) => ({
   body,
 });
 
+// a batch of one item with a file for "doc", as the given caller ("" is a guest)
+async function batchAs(
+  target: Target,
+  token: string,
+  collection: string,
+  method: string,
+  body: unknown,
+  id = "",
+): Promise<Res> {
+  const url = `/api/collections/${collection}/records${id === "" ? "" : `/${id}`}`;
+  const form = batch([{ method, url, body }], () => [textFile("requests.0.doc", "probe.txt")])(
+    target.side,
+  );
+  const headers = new Headers({ "content-type": form.contentType });
+  if (token !== "") {
+    headers.set("authorization", token);
+  }
+  const res = await fetch(`${target.side.url}/api/batch`, {
+    method: "POST",
+    headers,
+    body: form.body,
+  });
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  return {
+    status: res.status,
+    contentType: res.headers.get("content-type") ?? "",
+    text: new TextDecoder().decode(bytes),
+    body: bytes,
+  };
+}
+
+const createWithModifier = (collection: string, id: string): Promise<[Res, Res]> =>
+  same(
+    "POST",
+    () => "/api/batch",
+    batch([post(collection, { "id:autogenerate": id })], () => [
+      textFile("requests.0.doc", "prefixed.txt"),
+    ]),
+  );
+
 const thumbPuts = (t: Target, name: string): number =>
   t.proxy.requests.filter(
     (r) => r.method === "PUT" && r.path.includes(`/thumbs_${name}/`) && r.query === "",
@@ -515,6 +555,127 @@ describe("batch", () => {
     await settledBuckets();
   });
 
+  test("a create with an id:autogenerate modifier", async () => {
+    const url = "/api/collections/fsingle/records";
+    const [res] = await same(
+      "POST",
+      () => "/api/batch",
+      batch(
+        [
+          post("fsingle", { "id:autogenerate": "" }),
+          post("fsingle", { id: "ignored00000001", "id:autogenerate": null }),
+          { method: "PUT", url, body: { "id:autogenerate": "" } },
+          { method: "POST", url: `${url}?id=fromquery000001`, body: {} },
+        ],
+        () => [0, 1, 2, 3].map((i) => textFile(`requests.${i}.doc`, `auto${i}.txt`)),
+      ),
+    );
+    expect(res.status).toBe(200);
+    await settledBuckets();
+
+    // the generated part makes the id too long
+    const [long] = await same(
+      "POST",
+      () => "/api/batch",
+      batch([post("fsingle", { "id:autogenerate": "prefix" })], () => [
+        textFile("requests.0.doc", "long.txt"),
+      ]),
+    );
+    expect(long.status).toBe(400);
+    await settledBuckets();
+  });
+
+  test("an id:autogenerate modifier keeps its prefix, and is the id as given without a pattern", async () => {
+    for (const [name, autogeneratePattern] of [
+      ["fprefix", "[a-z0-9]{8}"],
+      ["fplain", ""],
+    ] as const) {
+      await same(
+        "POST",
+        () => "/api/collections",
+        () =>
+          jsonBody({
+            name,
+            type: "base",
+            fields: [
+              {
+                name: "id",
+                type: "text",
+                system: true,
+                primaryKey: true,
+                required: true,
+                min: 8,
+                max: 15,
+                pattern: "^[a-z0-9]+$",
+                autogeneratePattern,
+              },
+              { name: "doc", type: "file", protected: false, maxSelect: 1, maxSize: 1000 },
+            ],
+          }),
+      );
+    }
+
+    const [prefixed] = await createWithModifier("fprefix", "prefix0");
+    expect(prefixed.status).toBe(200);
+    expect(prefixed.text).toContain('"id":"prefix0');
+
+    expect((await createWithModifier("fplain", "plainrecord0001"))[0].status).toBe(200);
+    await settledBuckets();
+
+    // not an update: PUT looks only at "id"
+    for (const method of ["POST", "PUT"]) {
+      const res = await batchAs(ig, superuserToken, "fplain", method, {
+        "id:autogenerate": "plainrecord0001",
+      });
+      expect(res.status).toBe(400);
+    }
+    const upRes = await batchAs(up, superuserToken, "fplain", "PUT", {
+      "id:autogenerate": "plainrecord0001",
+    });
+    expect(upRes.status).toBe(400);
+    await settledBuckets();
+  });
+
+  test("a refused caller's create makes the same S3 requests whether its id exists or not", async () => {
+    await createBoth("fsingle", "probed", [textFile("doc", "probed.txt", "original")]);
+    const body = { createRule: "@request.auth.id != ''", updateRule: "@request.auth.id != ''" };
+    await same(
+      "PATCH",
+      () => "/api/collections/fsingle",
+      () => jsonBody(body),
+    );
+
+    try {
+      const id = recordId(ig.side, "probed");
+      const probe = async (probedId: string) => {
+        const seen = ig.proxy.requests.length;
+        const res = await batchAs(ig, "", "fsingle", "POST", { id: probedId });
+        const requests = ig.proxy.requests.slice(seen);
+        return { res, requests };
+      };
+      await settledBuckets();
+      await Bun.sleep(300); // the background deletes of the cases before
+      const taken = await probe(id);
+      const free = await probe("doesnotexist001");
+
+      expect(taken.res.status).toBe(400);
+      expect(taken.res.text).toBe(free.res.text);
+      expect(methods(taken.requests)).toContain("PUT");
+      expect(methods(taken.requests)).toEqual(methods(free.requests));
+      expect(taken.requests.filter((r) => r.path.includes(id))).toEqual([]);
+
+      const upRes = await batchAs(up, "", "fsingle", "POST", { id: recordId(up.side, "probed") });
+      expect(compareRes(upRes, taken.res, pairing)).toEqual([]);
+      await settledBuckets();
+    } finally {
+      await same(
+        "PATCH",
+        () => "/api/collections/fsingle",
+        () => jsonBody({ createRule: "", updateRule: "" }),
+      );
+    }
+  });
+
   test("an existing record's id is not held to the current id rules", async () => {
     const id = "legacyrecord001";
     await same(
@@ -563,6 +724,23 @@ describe("batch", () => {
       );
       expect(res.status).toBe(200);
     }
+    await settledBuckets();
+
+    // nor does the upload of a refused update show that it exists
+    await same(
+      "PATCH",
+      () => "/api/collections/flegacy",
+      () => jsonBody({ updateRule: "@request.auth.id != ''" }),
+    );
+    const probes: Array<Array<string>> = [];
+    for (const probedId of [id, "legacyrecord002"]) {
+      const seen = ig.proxy.requests.length;
+      const res = await batchAs(ig, "", "flegacy", "PATCH", {}, probedId);
+      expect(res.status).toBe(400);
+      probes.push(methods(ig.proxy.requests.slice(seen)));
+    }
+    expect(probes[0]).toContain("PUT");
+    expect(probes[1]).toEqual(probes[0]);
     await settledBuckets();
   });
 

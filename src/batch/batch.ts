@@ -59,7 +59,7 @@ import { joinErrors } from "@/collections/view";
 import { runInTransaction } from "@/db/tx";
 import type { FileField } from "@/fields/file";
 import { FieldTypeFile } from "@/fields/file";
-import { preUploadFiles } from "@/files/pre-upload";
+import { preUploadFiles, resolveIdModifier } from "@/files/pre-upload";
 import type { UploadTarget } from "@/files/pre-upload";
 import { checkRecordRateLimit, recordAdmissionKey } from "@/middlewares/rate-limit";
 import { applyBodyLimit } from "@/middlewares/body-limit";
@@ -377,13 +377,23 @@ function uploadTargets(e: RequestEvent, items: ReadonlyArray<PreparedItem>): Arr
       }
     }
 
-    const recordId =
-      action.handler === recordUpdate
-        ? action.id
-        : toString(Object.hasOwn(ir.body, "id") ? ir.body["id"] : "");
-    // an earlier delete, or its cascade, may free the id
-    const mustBeNew = action.handler === recordCreate && !action.upsert && !afterDelete;
-    targets.push({ collection, recordId, mustBeNew, files });
+    let recordId = action.id;
+    if (action.handler === recordCreate && requestInfo.body !== null) {
+      requestInfo.body = resolveIdModifier(collection, requestInfo.body);
+      recordId = toString(requestInfo.body["id"]);
+    }
+
+    // A PUT looks for a record to update only under "id", and an earlier
+    // delete, or its cascade, may free the id.
+    const mustBeNew =
+      action.handler === recordCreate && !afterDelete && !(action.upsert && upsertId(ir) !== "");
+    targets.push({
+      collection,
+      recordId,
+      mustBeNew,
+      superuser: requestInfo.hasSuperuserAuth(),
+      files,
+    });
   }
 
   return targets;
@@ -833,6 +843,11 @@ export function processInternalRequest(
   return { body: response.body, status: response.status() || 200 };
 }
 
+// the id of the record an "upsert" action updates when it exists
+function upsertId(ir: InternalRequest): string {
+  return toString(Object.hasOwn(ir.body, "id") ? ir.body["id"] : "");
+}
+
 // the "upsert" action decides here, with what the earlier items wrote
 function resolveHandler(
   txApp: App,
@@ -852,7 +867,7 @@ function resolveHandler(
     }
   };
 
-  const id = toString(Object.hasOwn(ir.body, "id") ? ir.body["id"] : "");
+  const id = upsertId(ir);
   if (id !== "") {
     try {
       findRecordById(txApp, action.collection, id);
