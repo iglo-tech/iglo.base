@@ -2,7 +2,9 @@
 
 Kept by the chief of staff ([runbook](chief-of-staff.md)). Tasks are defined in the [work plan](design/12-work-plan.md). Merged tasks keep one line; review details are in their PRs.
 
-Updated: 2026-12-31
+Updated: 2027-01-01
+
+Next release: server v2.1.1 with SDK 1.3.1, the fixes for all eight defects that the reviews of v2.1.0 recorded: [#148](https://github.com/iglo-tech/iglo.base/pull/148) (SDK session races), [#149](https://github.com/iglo-tech/iglo.base/pull/149) (migration validators, browser tests), [#150](https://github.com/iglo-tech/iglo.base/pull/150) (batch files on S3) and [#151](https://github.com/iglo-tech/iglo.base/pull/151) (OAuth2 redirects and usernames).
 
 Released [v2.1.0](https://github.com/iglo-tech/iglo.base/releases/tag/v2.1.0) (2026-12-31; PocketBase v0.44.0 baseline, [D49](design/10-decisions.md#d49-baseline-moved-from-v0423-to-v0440), #141 to #147, including the file handling security fix #142; CI incl. linux-arm64 on `31a6f97a`, the same tree as the tag) with SDK `@iglo.tech/iglo.base` 1.3.0 on npm.
 
@@ -136,14 +138,8 @@ Exotic-input differences from upstream that are handled safely (D26). Not fixed 
 
 | Since | Area | Difference |
 |---|---|---|
-| 2026-12-31 (#143) | SDK | `cancelAllRequests()` while realtime sends its subscriptions again after an auth change drops that request: the connection keeps the old auth until the next auth or subscription change |
-| 2026-12-31 (#143) | SDK | A request held in an async `beforeSend` while the user switches counts for the new session, so its 401 clears that session |
-| 2026-12-31 (#147) | Migrations | `validateValue(null, app, record)`, the old call with a context, fails with an unclear error (v0.44.0 crashes on it) |
-| 2026-12-31 (#147) | Browser tests | The records test is flaky: it should wait for the menu to open before looking for "Delete" |
-| 2026-12-31 (#142) | Batch, S3 | A batch create with `id:autogenerate` and a file answers 400 with S3 enabled; upstream accepts it, and so does iglo.base on local storage |
-| 2026-12-31 (#142) | Batch, S3 | The time of a create with a file shows whether a custom id exists, also to a caller the create rule refuses (8 ms against 21 ms with 1 MiB): the upload is skipped for an existing id before the rule runs. Generated ids cannot be guessed |
-| 2026-12-31 (#146) | OAuth2 | No cap per realtime client on redirects held for confirmation |
-| 2026-12-31 (#141) | OAuth2, webhooks | Concurrent sign-ups can derive the same username while a signup-approval webhook is asked, so the later one can fail on the unique index |
+| 2027-01-01 (#150) | Batch, files | A batch that deletes a record and creates one with the same id commits, but the new record's files are deleted. PocketBase v0.44.0 loses the same files |
+| 2027-01-01 (#150) | Batch, S3 | A batch create of an id that another request frees while its files upload answers 400, where upstream accepts it (read in the code, not reproduced). Nothing is stored; a retry succeeds |
 | 2026-11-08 (P.13f) | Tests | Flake: `sdk/test/ssr/server-core.spec.ts` "100 parallel page loads share one refresh" failed once in a full `check`, passed 25/25 alone |
 | 2026-11-08 (P.13e) | Tests | Killed test runs leave `iglo-base-build-*`/`iglo-base-run-*` dirs (~120 MB each) in `/tmp`, which is a RAM tmpfs here; the lead deleted 15 older than 3 h on 2026-11-08. A harness-level cleanup (or a repo-local temp root) would stop the leak |
 | 2026-11-08 (P.13e) | SSR | A namespace import (`import *`) of a server-only subpath under the browser condition fails only at runtime, not at build |
