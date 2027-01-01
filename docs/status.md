@@ -4,7 +4,7 @@ Kept by the chief of staff ([runbook](chief-of-staff.md)). Tasks are defined in 
 
 Updated: 2027-01-01
 
-Next release: server v2.1.1 with SDK 1.3.1, the fixes for all eight defects that the reviews of v2.1.0 recorded: [#148](https://github.com/iglo-tech/iglo.base/pull/148) (SDK session races), [#149](https://github.com/iglo-tech/iglo.base/pull/149) (migration validators, browser tests), [#150](https://github.com/iglo-tech/iglo.base/pull/150) (batch files on S3) and [#151](https://github.com/iglo-tech/iglo.base/pull/151) (OAuth2 redirects and usernames).
+Released [v2.1.1](https://github.com/iglo-tech/iglo.base/releases/tag/v2.1.1) (2027-01-01; CI incl. linux-arm64 on `9c1f0fff`, the same tree as the tag) with SDK `@iglo.tech/iglo.base` 1.3.1 on npm: the fixes for all eight defects that the reviews of v2.1.0 recorded: [#148](https://github.com/iglo-tech/iglo.base/pull/148) (SDK session races), [#149](https://github.com/iglo-tech/iglo.base/pull/149) (migration validators, browser tests), [#150](https://github.com/iglo-tech/iglo.base/pull/150) (batch files on S3) and [#151](https://github.com/iglo-tech/iglo.base/pull/151) (OAuth2 redirects and usernames).
 
 Released [v2.1.0](https://github.com/iglo-tech/iglo.base/releases/tag/v2.1.0) (2026-12-31; PocketBase v0.44.0 baseline, [D49](design/10-decisions.md#d49-baseline-moved-from-v0423-to-v0440), #141 to #147, including the file handling security fix #142; CI incl. linux-arm64 on `31a6f97a`, the same tree as the tag) with SDK `@iglo.tech/iglo.base` 1.3.0 on npm.
 
