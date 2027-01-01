@@ -1157,6 +1157,134 @@ describe("a plain client's realtime follows the auth store", () => {
     await pb.realtime.unsubscribe();
   });
 
+  /** A guest's connection whose sign-in is being sent: that POST hangs until it is cancelled. */
+  async function signInInFlight() {
+    const { api, pb } = plain();
+    pb.autoAuthRefresh(false); // leaves only the realtime timers
+    await pb.collection("open").subscribe("*", () => {});
+    fakeRealtimeHangs = true;
+    const token = authToken(exp);
+    pb.authStore.save(token, record());
+    await settle();
+    expect(realtimePosts(api)).toHaveLength(2);
+    return { api, pb, token };
+  }
+
+  test("cancelAllRequests() during a new authorization sends it again on the same connection", async () => {
+    const { api, pb, token } = await signInInFlight();
+    fakeRealtimeHangs = false;
+    pb.cancelAllRequests();
+    await settle();
+
+    expect(realtimePosts(api)).toHaveLength(3);
+    const last = lastOf(realtimePosts(api));
+    expect(last?.headers.get("authorization")).toBe(token);
+    expect(last?.body).toEqual({ clientId: "client1", subscriptions: ["open/*"] });
+    expect(fakeSources).toHaveLength(1);
+    expect(rt.count).toBe(0);
+    await pb.realtime.unsubscribe();
+  });
+
+  test("cancelAllRequests() during subscribe(): it resolves once the server has the topic", async () => {
+    const { api, pb } = plain();
+    await pb.collection("open").subscribe("*", () => {});
+    fakeRealtimeHangs = true;
+    const subscribing = pb.collection("priv").subscribe("*", () => {});
+    await settle();
+    fakeRealtimeHangs = false;
+    pb.cancelAllRequests();
+    await subscribing;
+
+    expect(realtimePosts(api)).toHaveLength(3);
+    expect(lastOf(realtimePosts(api))?.body).toEqual({
+      clientId: "client1",
+      subscriptions: ["open/*", "priv/*"],
+    });
+    await pb.realtime.unsubscribe();
+  });
+
+  test("repeated cancellations are followed by the backoff steps, not by a loop", async () => {
+    const { api, pb, token } = await signInInFlight();
+    pb.beforeSend = (url, options) => {
+      if (fakeRealtimeHangs) {
+        pb.cancelAllRequests();
+      }
+      return { url, options };
+    };
+    pb.cancelAllRequests();
+    await settle();
+    expect(realtimePosts(api)).toHaveLength(3); // the first one is sent again at once
+    expect(rt.delays()).toEqual([200]);
+    await rt.advance(200);
+    expect(realtimePosts(api)).toHaveLength(4);
+    expect(rt.delays()).toEqual([300]);
+
+    fakeRealtimeHangs = false;
+    await rt.advance(300);
+    expect(realtimePosts(api)).toHaveLength(5);
+    expect(lastOf(realtimePosts(api))?.headers.get("authorization")).toBe(token);
+    expect(rt.count).toBe(0);
+    expect(fakeSources).toHaveLength(1);
+    await pb.realtime.unsubscribe();
+  });
+
+  test("unsubscribe() during the request, or right after its cancellation, sends nothing more", async () => {
+    for (const cancelFirst of [false, true]) {
+      resetFakeEventSources();
+      fakeRealtimeHangs = false;
+      const { api, pb } = await signInInFlight();
+      if (cancelFirst) {
+        pb.cancelAllRequests();
+      }
+      await pb.realtime.unsubscribe();
+      await settle();
+      await rt.advance(60_000);
+      expect(realtimePosts(api)).toHaveLength(2);
+      expect(fakeSources).toHaveLength(1);
+      expect(pb.realtime.isConnected).toBe(false);
+    }
+  });
+
+  test("a user switch right after a repeated cancellation does not wait for the old backoff", async () => {
+    for (let ticks = 0; ticks < 24; ticks++) {
+      resetFakeEventSources();
+      fakeRealtimeHangs = false;
+      const { pb } = await signInInFlight();
+      pb.cancelAllRequests();
+      await settle();
+      pb.cancelAllRequests();
+      for (let i = 0; i < ticks; i++) {
+        await Promise.resolve();
+      }
+      fakeRealtimeHangs = false;
+      pb.authStore.save(authToken(exp, "u2"), record("u2"));
+      await settle();
+      expect(rt.delays()).toEqual([]);
+      expect(pb.realtime.isConnected).toBe(true);
+      await pb.realtime.unsubscribe();
+    }
+  });
+
+  test("unsubscribe() while a resend waits drops it, and a new subscribe() does not wait for it", async () => {
+    const { api, pb } = await signInInFlight();
+    pb.cancelAllRequests();
+    await settle();
+    pb.cancelAllRequests();
+    await settle();
+    expect(rt.delays()).toEqual([200]);
+
+    await pb.realtime.unsubscribe();
+    expect(rt.count).toBe(0);
+    fakeRealtimeHangs = false;
+    await pb.collection("other").subscribe("*", () => {});
+    expect(lastOf(realtimePosts(api))?.body).toEqual({
+      clientId: "client2",
+      subscriptions: ["other/*"],
+    });
+    expect(realtimePosts(api)).toHaveLength(4);
+    await pb.realtime.unsubscribe();
+  });
+
   test("replacing the auth store follows the new one, and leaves the old one", async () => {
     const { api, pb } = plain();
     const first = pb.authStore;

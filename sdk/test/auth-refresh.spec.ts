@@ -8,6 +8,7 @@ import { createBrowserClient } from "@sdk/ssr/browser-client";
 import { createSuperuserClient } from "@sdk/ssr/superuser-client";
 import { BaseAuthStore } from "@sdk/stores/BaseAuthStore";
 import { LocalAuthStore } from "@sdk/stores/LocalAuthStore";
+import type { SendOptions } from "@sdk/tools/options";
 import { dummyJWT } from "@sdk-test/mocks";
 import {
   API,
@@ -430,4 +431,109 @@ test("a late 401 of an old session does not end the new one, and a current 401 e
   const now = client.send("/now", {});
   expect(await now.catch((error: unknown) => error)).toBeInstanceOf(ClientResponseError);
   expect(client.authStore.token).toBe("");
+});
+
+const unauthorized = () => json(clock, 401, {});
+
+/** Sends a request that the server refuses with 401; returns the token that the store then has. */
+async function refused(client: Client, options: SendOptions = {}): Promise<string> {
+  const error: unknown = await client.send("/x", options).catch((error_: unknown) => error_);
+  expect(error).toMatchObject({ status: 401 });
+  return client.authStore.token;
+}
+
+function signedIn() {
+  const calls = serve({ "GET /x": unauthorized });
+  const client = new Client(API, new BaseAuthStore());
+  const token = tokenFor(1000);
+  client.authStore.save(token, record());
+  return { calls, client, token };
+}
+
+describe("a 401 ends only the session whose token was sent", () => {
+  for (const from of ["another user", "a guest"]) {
+    test(`a request of ${from} held in beforeSend does not end a later sign-in`, async () => {
+      const { calls, client, token } = signedIn();
+      if (from === "a guest") {
+        client.authStore.clear();
+      }
+      const gate = Promise.withResolvers<void>();
+      client.beforeSend = async (url, options) => {
+        await gate.promise;
+        return { url, options };
+      };
+      const answer = refused(client);
+      const other = tokenFor(1000, "u2");
+      client.authStore.save(other, record("u2"));
+      gate.resolve();
+      expect(await answer).toBe(other);
+      expect(calls[0]?.headers.get("authorization")).toBe(from === "a guest" ? null : token);
+    });
+  }
+
+  test("beforeSend refreshes the token and sends the new one: the session ends", async () => {
+    const { client } = signedIn();
+    client.beforeSend = async (url, options) => {
+      await settle();
+      const token = tokenFor(2000);
+      client.authStore.save(token, record());
+      return { url, options: { ...options, headers: { authorization: token } } };
+    };
+    expect(await refused(client)).toBe("");
+  });
+
+  test("beforeSend refreshes the token but sends the old one: the session stays", async () => {
+    const { client } = signedIn();
+    client.beforeSend = (url, options) => {
+      client.authStore.save(tokenFor(2000), record());
+      return { url, options };
+    };
+    expect(await refused(client)).toBe(tokenFor(2000));
+  });
+
+  test("the current token is recognized in every form that fetch and the server accept", async () => {
+    const forms = [
+      (token: string) => new Headers({ Authorization: token }),
+      (token: string) => [["authorization", token]],
+      (token: string) => ({ AUTHORIZATION: `Bearer ${token}` }),
+    ];
+    for (const form of forms) {
+      const { client, token } = signedIn();
+      client.beforeSend = (url, options) => ({
+        url,
+        options: { ...options, headers: form(token) },
+      });
+      expect(await refused(client)).toBe("");
+    }
+  });
+
+  test("a request with another token, or with an empty one, does not end the session", async () => {
+    const { client, token } = signedIn();
+    expect(await refused(client, { headers: { Authorization: tokenFor(1000, "u2") } })).toBe(token);
+    expect(await refused(client, { headers: { Authorization: "" } })).toBe(token);
+  });
+
+  test("without the header, a request counts for the session that started it", async () => {
+    const { client } = signedIn();
+    client.beforeSend = (url, options) => ({ url, options: { ...options, headers: {} } });
+    expect(await refused(client)).toBe("");
+
+    client.authStore.save(tokenFor(1000), record());
+    const other = tokenFor(1000, "u2");
+    client.beforeSend = (url, options) => {
+      client.authStore.save(other, record("u2"));
+      return { url, options: { ...options, headers: {} } };
+    };
+    expect(await refused(client)).toBe(other);
+  });
+
+  test("header pairs that fetch refuses still reject with a ClientResponseError", async () => {
+    const { client } = signedIn();
+    client.beforeSend = (url, options) => ({
+      url,
+      options: { ...options, headers: [["X-Name", "\u0141"]] as never },
+    });
+    const error: unknown = await client.send("/x", {}).catch((error_: unknown) => error_);
+    expect(error).toBeInstanceOf(ClientResponseError);
+  });
 });

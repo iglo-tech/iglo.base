@@ -56,6 +56,8 @@ export class RealtimeService extends BaseService {
   // Set by `reconnect()` until the new connection is up: a failed attempt is then retried in the
   // background, as after a dropped connection, instead of ending the subscriptions.
   private isReplacingConnection: boolean = false;
+  // Ends the wait before a cancelled subscriptions request is sent again (see `sendSubscriptions`).
+  private endResendWait?: () => void;
 
   /**
    * Returns whether the realtime connection has been established.
@@ -448,16 +450,46 @@ export class RealtimeService extends BaseService {
     return false;
   }
 
+  /**
+   * Sends the subscriptions if the server does not have them yet. When the app cancels the request
+   * (`cancelAllRequests()`), the connection still needs it: it is sent again, at once the first
+   * time and then after the backoff steps of a reconnect, so an app that keeps cancelling does not
+   * cause a loop. Closing the connection ends this.
+   */
   private async sendSubscriptions(): Promise<void> {
+    const generation = this.connectionGeneration;
+    let isCancelled = await this.postSubscriptions();
+    for (let resends = 0; isCancelled; resends++) {
+      if (resends > 0 && generation === this.connectionGeneration) {
+        await this.waitToResend(this.getBackoffDelay(resends - 1));
+      }
+      isCancelled = generation === this.connectionGeneration && (await this.postSubscriptions());
+    }
+  }
+
+  private waitToResend(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timeoutId = setTimeout(resolve, ms);
+      this.endResendWait = () => {
+        clearTimeout(timeoutId);
+        resolve();
+      };
+    });
+  }
+
+  /** Returns whether the request was cancelled while its connection is still the current one. */
+  private async postSubscriptions(): Promise<boolean> {
     // not initialized yet or connection closed
     if (!this.clientId) {
-      return;
+      return false;
     }
 
     // no change
     if (!this.hasUnsentSubscriptions()) {
-      return;
+      return false;
     }
+
+    const generation = this.connectionGeneration;
 
     // optimistic update
     this.addAllSubscriptionListeners();
@@ -476,10 +508,15 @@ export class RealtimeService extends BaseService {
           requestKey: this.getSubscriptionsCancelKey(),
           signal: this.subscriptionRequest.signal,
         })
+        .then(() => false)
         // oxlint-disable-next-line typescript/use-unknown-in-catch-callback-variable -- the rejection value is read as an Error or ClientResponseError; unknown needs a cast that the rule forbids
         .catch((error) => {
           if ((error as { isAbort?: boolean } | null | undefined)?.isAbort) {
-            return; // silently ignore aborted pending requests
+            if (generation !== this.connectionGeneration) {
+              return false; // cancelled by closing the connection
+            }
+            this.lastSentSubscriptions = [];
+            return true;
           }
           this.lastSentSubscriptions = []; // not accepted: the next submit sends them again
           throw error;
@@ -672,9 +709,7 @@ export class RealtimeService extends BaseService {
    * retry the same way.
    */
   private scheduleReconnect(): void {
-    const timeout =
-      this.predefinedReconnectIntervals[this.reconnectAttempts] ||
-      this.predefinedReconnectIntervals[this.predefinedReconnectIntervals.length - 1];
+    const timeout = this.getBackoffDelay(this.reconnectAttempts);
     this.reconnectAttempts++;
     const generation = this.connectionGeneration;
     this.reconnectTimeoutId = setTimeout(() => {
@@ -684,6 +719,11 @@ export class RealtimeService extends BaseService {
         this.initConnect();
       }
     }, timeout);
+  }
+
+  private getBackoffDelay(attempt: number): number {
+    const steps = this.predefinedReconnectIntervals;
+    return steps[Math.min(attempt, steps.length - 1)] as number;
   }
 
   /**
@@ -704,6 +744,8 @@ export class RealtimeService extends BaseService {
     this.client.cancelRequest(this.getSubscriptionsCancelKey());
     this.subscriptionRequest?.abort();
     this.subscriptionRequest = undefined;
+    this.endResendWait?.();
+    this.endResendWait = undefined;
     this.eventSource?.close();
     this.eventSource = null;
     this.clientId = "";
