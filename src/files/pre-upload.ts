@@ -26,6 +26,11 @@
 // record's id cannot be used (a new record's belongs to another record), or
 // the file is over its field's size limit.
 // Then the save fails in its validation, before it looks for the upload.
+// But the id of an existing record is known here to callers the rules will
+// refuse too, and a skipped upload would show them by the response time that the
+// record exists. So unless the caller is a superuser, those files are stored
+// under a random id in place of the record's, and deleted once the
+// transaction ended.
 //
 // Files of a rejected request do reach S3 for as long as the request runs,
 // which upstream's order avoids: a rule is only evaluated in the transaction.
@@ -33,10 +38,14 @@
 import type { App } from "@/app/app";
 import type { Collection } from "@/collections/collection-model";
 import { FieldNameId } from "@/fields/field";
-import { TextField } from "@/fields/text";
+import type { DataMap } from "@/records/record-model";
+import { newRecord } from "@/records/record-model";
+import { autogenerateModifier, TextField } from "@/fields/text";
 import { findRecordById } from "@/records/record-query";
 import type { File } from "@/tools/filesystem/file";
+import { pseudorandomString } from "@/tools/security/random";
 import { randomStringByRegex } from "@/tools/security/random-by-regex";
+import { toString } from "@/tools/types/cast";
 import { isInstance } from "@/tools/types/is-instance";
 import { UniqueId } from "@/validators/db";
 
@@ -46,6 +55,8 @@ export interface UploadTarget {
   recordId: string;
   // the save cannot succeed when a record with recordId exists already
   mustBeNew: boolean;
+  // the caller passes every rule
+  superuser: boolean;
   files: Array<File>;
 }
 
@@ -102,29 +113,56 @@ export class PreUploads {
   }
 }
 
-// the id a target's files are stored under, or null when the save cannot get
-// to its upload with it. The id field checks only a new record's id: an
+// Returns the submitted data with an "id:autogenerate" modifier resolved, so
+// that the save takes the id the files are stored under.
+export function resolveIdModifier(collection: Collection, data: DataMap): DataMap {
+  const key = FieldNameId + autogenerateModifier;
+  if (!Object.hasOwn(data, key)) {
+    return data;
+  }
+
+  const { [key]: value, ...rest } = data;
+  const resolved = newRecord(collection).replaceModifiers({ [key]: value });
+  return { ...rest, [FieldNameId]: toString(resolved[FieldNameId]) };
+}
+
+interface UploadPlace {
+  // the id of the record to save
+  recordId: string;
+  // the id in the files' keys
+  directory: string;
+}
+
+// where a target's files are stored, or null when the save cannot get to its
+// upload and that is no secret. The id field checks only a new record's id: an
 // existing one may come from an import (core/field_text.go).
-function targetRecordId(app: App, target: UploadTarget): string | null {
+function uploadPlace(app: App, target: UploadTarget): UploadPlace | null {
   const field = target.collection.fields.getByName(FieldNameId);
   if (!isInstance(TextField, field)) {
     return null;
   }
 
-  let id = target.recordId;
-  if (id === "") {
+  let recordId = target.recordId;
+  if (recordId === "") {
     if (field.autogeneratePattern === "") {
       return null;
     }
-    id = randomStringByRegex(field.autogeneratePattern);
+    recordId = randomStringByRegex(field.autogeneratePattern);
   }
 
-  const valid = field.validatePlainValue(id) === null;
-  if (target.mustBeNew) {
-    return valid && !recordMayExist(app, target, id) ? id : null;
+  const valid = field.validatePlainValue(recordId) === null;
+  if (target.mustBeNew && !valid) {
+    return null;
   }
 
-  return valid || recordExists(app, target, id) ? id : null;
+  const usable = target.mustBeNew
+    ? !recordMayExist(app, target, recordId)
+    : valid || recordExists(app, target, recordId);
+  if (usable) {
+    return { recordId, directory: recordId };
+  }
+
+  return target.superuser ? null : { recordId, directory: pseudorandomString(15) };
 }
 
 function recordExists(app: App, target: UploadTarget, id: string): boolean {
@@ -164,13 +202,14 @@ export async function preUploadFiles(
 
   try {
     for (const target of targets) {
-      const recordId = targetRecordId(app, target);
-      if (recordId === null) {
+      const place = uploadPlace(app, target);
+      if (place === null) {
         continue;
       }
+      const { recordId, directory } = place;
 
       for (const file of target.files) {
-        const key = target.collection.baseFilesPath() + "/" + recordId + "/" + file.name;
+        const key = target.collection.baseFilesPath() + "/" + directory + "/" + file.name;
         const preUpload = { recordId, key, error: failure, saved: false };
         file.preUpload = preUpload;
         if (failure !== null || fsys === undefined) {

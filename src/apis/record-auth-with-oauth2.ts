@@ -35,7 +35,7 @@ import type { OAuth2ProviderConfig } from "@/collections/collection-model-auth-o
 import { HashExp, newExp } from "@/db/dbx/expression";
 import { runInTransaction } from "@/db/tx";
 import { FieldNameEmail, FieldNameId } from "@/fields/field";
-import { preUploadFiles } from "@/files/pre-upload";
+import { preUploadFiles, resolveIdModifier } from "@/files/pre-upload";
 import type { UploadTarget } from "@/files/pre-upload";
 import { FieldTypeFile } from "@/fields/file";
 import { TextField } from "@/fields/text";
@@ -284,7 +284,7 @@ export async function recordAuthWithOAuth2(
     collection,
     providerName: form.Provider,
     oauth2User: authUser,
-    createData,
+    createData: createData && resolveIdModifier(collection, createData),
     record: authRecord,
     isNewRecord: authRecord === undefined,
     avatar: undefined,
@@ -569,6 +569,7 @@ function avatarUploadTargets(app: RecordsApp, s: OAuth2Submit): Array<UploadTarg
       collection: s.collection,
       recordId: toString(id ?? ""),
       mustBeNew: s.record === undefined,
+      superuser: false,
       files: [s.avatar],
     },
   ];

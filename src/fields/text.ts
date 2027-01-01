@@ -50,7 +50,7 @@ import { isInstance } from "@/tools/types/is-instance";
 
 export const FieldTypeText = "text";
 
-const autogenerateModifier = ":autogenerate";
+export const autogenerateModifier = ":autogenerate";
 
 const forbiddenPKCharacters = [
   ".",
