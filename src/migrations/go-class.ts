@@ -930,15 +930,32 @@ function tuple(key: "prepareValue" | "driverValue", params: number): CustomMetho
   };
 }
 
+// PocketBase v0.44.0 dropped the context argument of both validators
+const validators: Record<
+  "validateValue" | "validateSettings",
+  { target: { readonly prototype: object }; call: string }
+> = {
+  validateValue: { target: RecordModel, call: "field.validateValue(app, record)" },
+  validateSettings: { target: Collection, call: "field.validateSettings(app, collection)" },
+};
+
 const errorResult =
-  (key: "validateValue" | "validateSettings"): CustomMethod =>
+  (key: keyof typeof validators): CustomMethod =>
   (target: Record<string, (app: unknown, other: unknown) => Error | null>, args, m) => {
     // the app binding stands for the app
     const binding = m.toHost(args[0]) as { app?: unknown } | null;
+    const other = m.toHost(args[1]);
+    const { target: model, call } = validators[key];
+    // an old call has the record or collection third, after the context and the app
+    if (!isInstance(model, other) && isInstance(model, m.toHost(args[2]))) {
+      throw new m.vm.TypeError(
+        `${key} no longer takes a context argument (removed in PocketBase v0.44.0): call ${call} instead`,
+      );
+    }
     const err = (target[key] as (app: unknown, other: unknown) => Error | null).call(
       target,
       binding?.app ?? binding,
-      m.toHost(args[1]),
+      other,
     );
     if (err !== null) {
       throw err;

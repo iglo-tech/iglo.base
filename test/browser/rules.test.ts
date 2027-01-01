@@ -92,7 +92,12 @@ test("a duplicate of a collection with public rules is superuser-only", async ()
     "eval",
     "[...document.querySelectorAll('.collection-upsert-modal button')].find((b) => b.textContent.trim() === 'Duplicate').click()",
   );
-  await browser.waitForText("Create");
+  // "Create" as a text also matches the "created" field of the editor
+  await browser.run(
+    "wait",
+    "--fn",
+    `[...document.querySelectorAll('.collection-upsert-modal[data-modal-state="open"] button')].some((b) => b.textContent.trim() === "Create" && !b.disabled)`,
+  );
   await browser.click("button", "Create");
   await browser.waitForText("Successfully created collection");
   const get = async (name: string) => (await fx.api(`/api/collections/${name}`)).json();
@@ -113,8 +118,7 @@ test("a duplicate of a collection with public rules is superuser-only", async ()
 
 test("a new file starts protected without changing an existing public field", async () => {
   await openFields();
-  await browser.click("button", "New field");
-  await browser.click("button", "File");
+  await browser.addField("File");
   const flags = await browser.run(
     "eval",
     `[...document.querySelectorAll('.field-type-file input[name$=".protected"]')].map((el) => el.checked)`,

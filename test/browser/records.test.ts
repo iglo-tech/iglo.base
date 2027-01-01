@@ -39,10 +39,10 @@ test("create a collection and a record with a file, edit it, list it, delete it"
   // collection with text, number, bool and file fields (default field names)
   await browser.open(`${fx.server.url}/_/#/collections`);
   await browser.click("button", "New collection");
+  await browser.waitFor('.collection-upsert-modal[data-modal-state="open"]');
   await browser.fill("textbox", "Name *", "posts");
   for (const type of ["Plain text", "Number", "Bool", "File"]) {
-    await browser.click("button", "New field");
-    await browser.click("button", type);
+    await browser.addField(type);
   }
   await browser.click("button", "Create");
   await browser.waitForUrl("**collection=posts*");
@@ -62,6 +62,7 @@ test("create a collection and a record with a file, edit it, list it, delete it"
   // a record with a file
   const upload = writeTempFile("note.txt", "hello dashboard\n");
   await browser.click("button", "New record");
+  await browser.waitFor('.record-upsert-modal[data-modal-state="open"]');
   await browser.fill("textbox", "text", "first post");
   await browser.fill("spinbutton", "number", "42");
   await browser.run("check", await browser.ref("checkbox", "bool"));
@@ -104,8 +105,19 @@ test("create a collection and a record with a file, edit it, list it, delete it"
   // delete (saving closes the panel; open the record again)
   await browser.run("click", "tbody tr:nth-child(1) td:nth-child(3)");
   await browser.waitForText("Edit posts record");
-  await browser.run("click", '.record-upsert-modal .modal-header button[title="More options"]');
+  // the button is disabled while the record loads, and a click on it while the
+  // panel still slides in can miss
+  const more = '.record-upsert-modal .modal-header button[title="More options"]';
+  await browser.waitFor(`${more}:not([disabled])`);
+  await browser.run(
+    "wait",
+    "--fn",
+    "document.querySelector('.record-upsert-modal').getAnimations().length === 0",
+  );
+  await browser.run("click", more);
+  await browser.waitFor(".modal-header-dropdown:popover-open");
   await browser.click("button", "Delete");
+  await browser.waitFor('.modal.popup[data-modal-state="open"] .modal-footer button.warning');
   await browser.click("button", "Delete record");
   await browser.waitForText("Successfully deleted record");
   expect(await listRecords()).toHaveLength(0);

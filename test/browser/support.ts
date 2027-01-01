@@ -91,6 +91,19 @@ export class Browser {
     await this.run("fill", await this.ref(role, name), value);
   }
 
+  // A click opens a menu or a dialog: wait for it before looking inside, as a
+  // snapshot or a text wait right after the click can run ahead of it.
+  waitFor(selector: string): Promise<string> {
+    return this.run("wait", selector);
+  }
+
+  // adds a field from the "New field" menu of the collection editor
+  async addField(type: string): Promise<void> {
+    await this.click("button", "New field");
+    await this.waitFor(".field-types-dropdown:popover-open");
+    await this.click("button", type);
+  }
+
   async close(): Promise<void> {
     await this.run("close").catch(() => undefined);
   }
