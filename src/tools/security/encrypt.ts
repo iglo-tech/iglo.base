@@ -14,6 +14,11 @@ import { StdEncoding } from "@/tools/security/base64";
 const nonceSize = 12;
 const tagSize = 16;
 
+// Native: the output of StdEncoding.encodeToString, without blocking for about
+// a second on a few MB.
+const encodeBase64 = (bytes: Uint8Array<ArrayBuffer>): string =>
+  Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+
 class KeySizeError extends Error {
   constructor(size: number) {
     super(`crypto/aes: invalid key size ${size}`);
@@ -40,7 +45,7 @@ export async function encrypt(data: Uint8Array<ArrayBuffer>, key: string): Promi
   const out = new Uint8Array(nonceSize + sealed.length);
   out.set(nonce);
   out.set(sealed, nonceSize);
-  return StdEncoding.encodeToString(out);
+  return encodeBase64(out);
 }
 
 // encrypt for a synchronous caller (node:crypto's AES-GCM): the same
@@ -56,7 +61,7 @@ export function encryptSync(data: Uint8Array, key: string): string {
   const out = new Uint8Array(nonceSize + sealed.length);
   out.set(nonce);
   out.set(sealed, nonceSize);
-  return StdEncoding.encodeToString(out);
+  return encodeBase64(out);
 }
 
 // Decrypt decrypts cipherText with key (a valid 32 char AES key).
@@ -82,13 +87,14 @@ export async function decrypt(cipherText: string, key: string): Promise<Uint8Arr
   }
 }
 
-// decrypt for a synchronous caller (node:crypto's AES-GCM).
+// decrypt for a synchronous caller (node:crypto's AES-GCM). The native decoder
+// skips characters outside of base64; the tag still refuses any other content.
 export function decryptSync(cipherText: string, key: string): Uint8Array {
   const raw = new TextEncoder().encode(key);
   if (raw.length !== 16 && raw.length !== 24 && raw.length !== 32) {
     throw new KeySizeError(raw.length);
   }
-  const cipherBytes = StdEncoding.decodeString(cipherText);
+  const cipherBytes = Buffer.from(cipherText, "base64");
   if (cipherBytes.length < nonceSize + tagSize) {
     throw new Error("cipher: message authentication failed");
   }
