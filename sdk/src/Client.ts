@@ -506,8 +506,9 @@ export default class Client {
       options.body = JSON.stringify(options.body);
     }
 
-    // the session that the request belongs to
-    const sessionToken = this.authStore.token;
+    // The session that the request belongs to: the server answers for the token that is sent,
+    // whatever the auth store held before, during or after an async `beforeSend`.
+    const sentToken = this.getSentToken(options.headers);
 
     // early throw an abort error in case the request was already cancelled
     const fetchFunc = options.fetch || fetch;
@@ -557,8 +558,8 @@ export default class Client {
           if (
             this.enableAutoClearAuthStore &&
             error.status == 401 &&
-            // a late 401 must not end a session that started in the meantime
-            this.authStore.token === sessionToken
+            // a 401 for another token must not end the current session
+            this.authStore.token === sentToken
           ) {
             this.authStore.clear();
           }
@@ -688,6 +689,20 @@ export default class Client {
     }
 
     return options;
+  }
+
+  /**
+   * The auth token in the headers of a request ("" for a guest's). `beforeSend` may return the
+   * headers in any form that `fetch` takes, and the server ignores a "Bearer" prefix.
+   */
+  private getSentToken(
+    headers: SendOptions["headers"] | Headers | Array<[string, string]>,
+  ): string {
+    if (Array.isArray(headers) || (typeof Headers !== "undefined" && headers instanceof Headers)) {
+      headers = { Authorization: new Headers(headers).get("Authorization") ?? "" };
+    }
+    const value = this.getHeader(headers as SendOptions["headers"], "Authorization");
+    return (value || "").replace(/^Bearer /i, "");
   }
 
   /**
