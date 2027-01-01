@@ -507,10 +507,33 @@ describe("a 401 ends only the session whose token was sent", () => {
     }
   });
 
-  test("a request with another token, or with none, does not end the session", async () => {
+  test("a request with another token, or with an empty one, does not end the session", async () => {
     const { client, token } = signedIn();
     expect(await refused(client, { headers: { Authorization: tokenFor(1000, "u2") } })).toBe(token);
+    expect(await refused(client, { headers: { Authorization: "" } })).toBe(token);
+  });
+
+  test("without the header, a request counts for the session that started it", async () => {
+    const { client } = signedIn();
     client.beforeSend = (url, options) => ({ url, options: { ...options, headers: {} } });
-    expect(await refused(client)).toBe(token);
+    expect(await refused(client)).toBe("");
+
+    client.authStore.save(tokenFor(1000), record());
+    const other = tokenFor(1000, "u2");
+    client.beforeSend = (url, options) => {
+      client.authStore.save(other, record("u2"));
+      return { url, options: { ...options, headers: {} } };
+    };
+    expect(await refused(client)).toBe(other);
+  });
+
+  test("header pairs that fetch refuses still reject with a ClientResponseError", async () => {
+    const { client } = signedIn();
+    client.beforeSend = (url, options) => ({
+      url,
+      options: { ...options, headers: [["X-Name", "\u0141"]] as never },
+    });
+    const error: unknown = await client.send("/x", {}).catch((error_: unknown) => error_);
+    expect(error).toBeInstanceOf(ClientResponseError);
   });
 });

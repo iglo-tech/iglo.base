@@ -297,7 +297,7 @@ Active realtime subscriptions follow the auth store. After a sign-in or a new to
 The auth refresh and the realtime reconnect come from the PocketBase SDK v0.30.0. These parts are deliberately different:
 
 - A refresh that is in flight during a sign-out or a user switch does not sign the old user back in. This also applies to your own `authRefresh()` calls: the promise resolves with the answer, but the store keeps its state.
-- A `401` clears the auth store only when the request was sent with the store's current token. A late `401` of an earlier session, or of a request that an async `beforeSend` held during a user switch, does not clear the current one. Neither does a `401` for a request with your own `Authorization` header for another token.
+- A `401` clears the auth store only when the request was sent with the store's current token. A late `401` of an earlier session, or of a request that an async `beforeSend` held during a user switch, does not clear the current one. Neither does a `401` for a request with your own `Authorization` header for another token. If `beforeSend` removes the header, the request counts for the session that started it.
 - Automatic refreshes are at least 5 seconds apart. With a device clock that is ahead of the server's, or a very short token, the PocketBase SDK repeats them without a pause.
 - An automatic refresh that fails does not cause an unhandled promise rejection.
 - The refresh timer does not keep a Node or Bun process running.

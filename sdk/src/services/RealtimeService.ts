@@ -460,7 +460,7 @@ export class RealtimeService extends BaseService {
     const generation = this.connectionGeneration;
     let isCancelled = await this.postSubscriptions();
     for (let resends = 0; isCancelled; resends++) {
-      if (resends > 0) {
+      if (resends > 0 && generation === this.connectionGeneration) {
         await this.waitToResend(this.getBackoffDelay(resends - 1));
       }
       isCancelled = generation === this.connectionGeneration && (await this.postSubscriptions());

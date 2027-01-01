@@ -1245,6 +1245,26 @@ describe("a plain client's realtime follows the auth store", () => {
     }
   });
 
+  test("a user switch right after a repeated cancellation does not wait for the old backoff", async () => {
+    for (let ticks = 0; ticks < 24; ticks++) {
+      resetFakeEventSources();
+      fakeRealtimeHangs = false;
+      const { pb } = await signInInFlight();
+      pb.cancelAllRequests();
+      await settle();
+      pb.cancelAllRequests();
+      for (let i = 0; i < ticks; i++) {
+        await Promise.resolve();
+      }
+      fakeRealtimeHangs = false;
+      pb.authStore.save(authToken(exp, "u2"), record("u2"));
+      await settle();
+      expect(rt.delays()).toEqual([]);
+      expect(pb.realtime.isConnected).toBe(true);
+      await pb.realtime.unsubscribe();
+    }
+  });
+
   test("unsubscribe() while a resend waits drops it, and a new subscribe() does not wait for it", async () => {
     const { api, pb } = await signInInFlight();
     pb.cancelAllRequests();

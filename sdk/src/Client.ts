@@ -472,6 +472,8 @@ export default class Client {
     // build url + path
     let url = this.buildURL(path);
 
+    const initialToken = this.authStore.token;
+
     if (this.beforeSend) {
       const result = Object.assign({}, await this.beforeSend(url, options));
       if (result.url !== undefined || result.options !== undefined) {
@@ -507,8 +509,9 @@ export default class Client {
     }
 
     // The session that the request belongs to: the server answers for the token that is sent,
-    // whatever the auth store held before, during or after an async `beforeSend`.
-    const sentToken = this.getSentToken(options.headers);
+    // whatever the auth store held before, during or after an async `beforeSend`. Without the
+    // header (an app's proxy may take the token from a cookie), it is the session that started it.
+    const sentToken = this.getSentToken(options.headers) ?? initialToken;
 
     // early throw an abort error in case the request was already cancelled
     const fetchFunc = options.fetch || fetch;
@@ -692,17 +695,22 @@ export default class Client {
   }
 
   /**
-   * The auth token in the headers of a request ("" for a guest's). `beforeSend` may return the
-   * headers in any form that `fetch` takes, and the server ignores a "Bearer" prefix.
+   * The auth token in the headers of a request, or `null` without the header. `beforeSend` may
+   * return the headers in any form that `fetch` takes, and the server ignores a "Bearer" prefix.
    */
   private getSentToken(
     headers: SendOptions["headers"] | Headers | Array<[string, string]>,
-  ): string {
-    if (Array.isArray(headers) || (typeof Headers !== "undefined" && headers instanceof Headers)) {
-      headers = { Authorization: new Headers(headers).get("Authorization") ?? "" };
-    }
-    const value = this.getHeader(headers as SendOptions["headers"], "Authorization");
-    return (value || "").replace(/^Bearer /i, "");
+  ): string | null {
+    const value =
+      typeof Headers !== "undefined" && headers instanceof Headers
+        ? headers.get("Authorization")
+        : this.getHeader(
+            Array.isArray(headers)
+              ? Object.fromEntries(headers)
+              : (headers as SendOptions["headers"]),
+            "Authorization",
+          );
+    return value?.replace(/^Bearer /i, "") ?? null;
   }
 
   /**
