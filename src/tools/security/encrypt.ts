@@ -6,13 +6,18 @@
 // aes.NewCipher it may be 16, 24 or 32 bytes (AES-128/192/256), upstream
 // uses 32 (AES-256).
 
-import { createCipheriv } from "node:crypto";
-import type { CipherGCM } from "node:crypto";
+import { createCipheriv, createDecipheriv } from "node:crypto";
+import type { CipherGCM, DecipherGCM } from "node:crypto";
 
 import { StdEncoding } from "@/tools/security/base64";
 
 const nonceSize = 12;
 const tagSize = 16;
+
+// Native: the output of StdEncoding.encodeToString, without blocking for about
+// a second on a few MB.
+const encodeBase64 = (bytes: Uint8Array<ArrayBuffer>): string =>
+  Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
 
 class KeySizeError extends Error {
   constructor(size: number) {
@@ -40,7 +45,7 @@ export async function encrypt(data: Uint8Array<ArrayBuffer>, key: string): Promi
   const out = new Uint8Array(nonceSize + sealed.length);
   out.set(nonce);
   out.set(sealed, nonceSize);
-  return StdEncoding.encodeToString(out);
+  return encodeBase64(out);
 }
 
 // encrypt for a synchronous caller (node:crypto's AES-GCM): the same
@@ -56,7 +61,7 @@ export function encryptSync(data: Uint8Array, key: string): string {
   const out = new Uint8Array(nonceSize + sealed.length);
   out.set(nonce);
   out.set(sealed, nonceSize);
-  return StdEncoding.encodeToString(out);
+  return encodeBase64(out);
 }
 
 // Decrypt decrypts cipherText with key (a valid 32 char AES key).
@@ -77,6 +82,33 @@ export async function decrypt(cipherText: string, key: string): Promise<Uint8Arr
         cipherBytes.slice(nonceSize),
       ),
     );
+  } catch (error) {
+    throw new Error("cipher: message authentication failed", { cause: error });
+  }
+}
+
+// decrypt for a synchronous caller (node:crypto's AES-GCM). The native decoder
+// skips characters outside of base64; the tag still refuses any other content.
+export function decryptSync(cipherText: string, key: string): Uint8Array {
+  const raw = new TextEncoder().encode(key);
+  if (raw.length !== 16 && raw.length !== 24 && raw.length !== 32) {
+    throw new KeySizeError(raw.length);
+  }
+  const cipherBytes = Buffer.from(cipherText, "base64");
+  if (cipherBytes.length < nonceSize + tagSize) {
+    throw new Error("cipher: message authentication failed");
+  }
+  const decipher = createDecipheriv(
+    `aes-${raw.length * 8}-gcm`,
+    raw,
+    cipherBytes.subarray(0, nonceSize),
+  ) as DecipherGCM;
+  decipher.setAuthTag(cipherBytes.subarray(-tagSize));
+  try {
+    return Buffer.concat([
+      decipher.update(cipherBytes.subarray(nonceSize, -tagSize)),
+      decipher.final(),
+    ]);
   } catch (error) {
     throw new Error("cipher: message authentication failed", { cause: error });
   }

@@ -80,7 +80,8 @@ function confirmPage(res: HttpResult) {
       type: res.headers.get("content-type"),
       form: attr(/<form (action="[^"]*" method="[^"]*")/),
       state: attr(/<input type="hidden" name="state" value="([^"]*)"/),
-      keyLength: key.length,
+      // its length differs: here the key carries the encrypted code
+      hasKey: key !== "",
       buttons: [...res.body.matchAll(/<button [^>]*>([^<]*)</g)].map((m) => m[1]),
       hostText: text.includes(
         "The host that initiated the authentication differs from the redirect.",
@@ -109,7 +110,7 @@ function expectPage(o: Observation, id: string, ips?: Array<string>): void {
     type: "text/html; charset=utf-8",
     form: 'action="/api/oauth2-redirect/confirm" method="POST"',
     state: id,
-    keyLength: 50,
+    hasKey: true,
     buttons: ["Cancel authentication", "Confirm authentication"],
     hostText: ips === undefined,
     ipText: ips,
